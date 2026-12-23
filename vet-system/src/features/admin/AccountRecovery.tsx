@@ -37,6 +37,7 @@ export function AccountRecovery({ onIssued }: { onIssued?: () => void }) {
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
+    setIssued(null);
     let active = true;
     setLoading(true);
     const timer = window.setTimeout(() => {
@@ -52,7 +53,7 @@ export function AccountRecovery({ onIssued }: { onIssued?: () => void }) {
         .finally(() => {
           if (active) setLoading(false);
         });
-    }, search ? 300 : 0);
+    }, 300);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -99,7 +100,7 @@ export function AccountRecovery({ onIssued }: { onIssued?: () => void }) {
         </div>
       </div>
 
-      {error && <div className={adminStyles.error} role="alert" style={{ margin: '15px 22px 0' }}>{error}</div>}
+      {error && <div className={adminStyles.error} role="alert">{error}</div>}
 
       {issued && (
         <div className={styles.issued} role="status">

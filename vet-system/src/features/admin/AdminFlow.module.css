@@ -66,8 +66,9 @@
 .markReadButton { padding: 7px 9px; font-size: 9px; }
 .markReadButton:disabled { opacity: .5; cursor: not-allowed; }
 .empty { padding: 32px 20px; color: #859188; font-size: 11px; text-align: center; }
-.applicationList { display: grid; }
-.application { display: flex; align-items: center; gap: 15px; padding: 19px 22px; border-bottom: 1px solid #eef1ed; }
+.applicationList { display: grid; max-width: 100%; }
+.application { display: flex; align-items: center; gap: 15px; padding: 19px 22px; border-bottom: 1px solid #eef1ed; max-width: 100%; overflow: hidden; }
+.application .details h3 { font-size: 12px; }/* keep existing, ensure truncation */
 .application:last-child { border-bottom: 0; }
 .doctorMark { display: grid; flex: 0 0 auto; place-items: center; width: 46px; height: 46px; border-radius: 13px; color: #32583e; background: #e7f0e5; font-size: 11px; font-weight: 800; }
 .details { flex: 1; min-width: 0; }
@@ -78,7 +79,7 @@
 .approveButton { flex: 0 0 auto; min-width: 111px; padding: 10px 12px; border: 0; border-radius: 8px; color: #fff; background: #1f593c; font-size: 10px; font-weight: 800; cursor: pointer; }
 .approveButton:hover { background: #17462f; }
 .approveButton:disabled { cursor: wait; opacity: .7; }
-.error, .success { margin-bottom: 15px; padding: 12px 15px; border-radius: 9px; font-size: 11px; }
+.error, .success { margin: 15px 22px 0; padding: 12px 15px; border-radius: 9px; font-size: 11px; }
 .error { border: 1px solid #e8c9c4; color: #8d4037; background: #fbefed; }
 .success { display: flex; align-items: center; justify-content: space-between; border: 1px solid #cfe4d2; color: #2d6541; background: #eff8ef; }
 .success button { border: 0; color: inherit; background: none; font-size: 18px; cursor: pointer; }
