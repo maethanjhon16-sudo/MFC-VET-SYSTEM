@@ -181,7 +181,7 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
         <div className={styles.headerRight}>
           <button type="button" className={styles.notificationButton} aria-label={`${unreadCount} unread admin notifications`} onClick={() => setView('activity')}>
             <Icon name="bell" size={20} />
-            {unreadCount > 0 && <span>{unreadCount > 99 ? '99+' : unreadCount}</span>}
+            {unreadCount > 0 && <span className={styles.notificationBadge}>{unreadCount > 99 ? '99+' : unreadCount}</span>}
           </button>
           <span className={styles.adminIdentity}><i>{initials(adminName)}</i>{adminName}</span>
           <button type="button" className={styles.signOut} onClick={onSignOut}>Sign out</button>

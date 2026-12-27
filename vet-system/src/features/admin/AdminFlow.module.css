@@ -6,7 +6,7 @@
 .brand small { display: block; margin-top: 4px; color: #86948a; font-size: 8px; font-weight: 700; letter-spacing: .14em; }
 .headerRight { display: flex; align-items: center; gap: 18px; color: #738077; font-size: 12px; }
 .notificationButton { position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--color-line); border-radius: 99px; color: #394b3f; background: #fff; font-size: 18px; cursor: pointer; }
-.notificationButton > span { position: absolute; top: -7px; right: -7px; display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 20px; color: #fff; background: #bf6659; font-size: 9px; font-style: normal; }
+.notificationBadge { position: absolute; top: -7px; right: -7px; display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 20px; color: #fff; background: #bf6659; font-size: 9px; font-style: normal; }
 .adminIdentity { display: flex; align-items: center; gap: 9px; color: #48594d; font-weight: 700; }
 .adminIdentity i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: #315940; background: #e8f0e5; font-size: 10px; font-style: normal; }
 .signOut { padding: 9px 13px; border: 1px solid #e0e7e0; border-radius: 8px; color: #435b49; background: #fff; font-size: 11px; font-weight: 700; cursor: pointer; }
