@@ -62,7 +62,19 @@
 .activityCopy b { display: block; color: #35483a; font-size: 11px; }
 .activityCopy > span { color: #748178; font-size: 10px; line-height: 1.45; }
 .activityCopy small { color: #9aa49c; font-size: 9px; }
-.unreadDot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: #54825a; }
+.activityTriage { display: grid; gap: 14px; padding: 16px 21px; border-bottom: 1px solid #eef1ed; background: #fbfcfa; }
+.activityPriority { display: flex; flex-wrap: wrap; gap: 8px; }
+.activityPriority button { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border: 1px solid #e0e8df; border-radius: 9px; color: #66776b; background: #fff; font-size: 10px; font-weight: 750; cursor: pointer; }
+.activityPriority button:hover { border-color: #b7cdb8; }
+.activityPriority .activityPriorityActive { border-color: #cfe0cc; color: #2f603d; background: #edf5eb; }
+.activityPriority button span { min-width: 18px; padding: 3px 5px; border-radius: 10px; color: #fff; background: #c47b3e; font-size: 9px; text-align: center; }
+.activityFilters { display: grid; grid-template-columns: minmax(150px, 220px) minmax(190px, 1fr) auto; align-items: end; gap: 10px; }
+.activityFilters label { display: grid; gap: 5px; color: #718078; font-size: 9px; font-weight: 750; }
+.activityFilters select { width: 100%; min-height: 36px; padding: 0 10px; border: 1px solid #dfe7df; border-radius: 8px; color: #42584a; background: #fff; font: inherit; font-size: 10px; }
+.clearActivityFilters { min-height: 36px; padding: 0 10px; border: 0; color: #52705a; background: transparent; font-size: 10px; font-weight: 750; cursor: pointer; }
+.clearActivityFilters:hover { text-decoration: underline; }
+.activityFilterHint { margin: 0; color: #8b988e; font-size: 9px; }
+.unreadBadge { flex: 0 0 auto; padding: 5px 8px; border-radius: 12px; color: #315d3d; background: #e8f2e6; font-size: 9px; font-weight: 800; }
 .markReadButton { padding: 7px 9px; font-size: 9px; }
 .markReadButton:disabled { opacity: .5; cursor: not-allowed; }
 .empty { padding: 32px 20px; color: #859188; font-size: 11px; text-align: center; }
@@ -118,6 +130,9 @@
   .panelHeading p { max-width: 270px; }
   .activityItem { align-items: flex-start; gap: 10px; padding: 13px; }
   .activityIcon { width: 42px; height: 42px; border-radius: 12px; }
+  .activityTriage { padding: 14px; }
+  .activityFilters { grid-template-columns: 1fr; }
+  .clearActivityFilters { justify-self: start; padding: 0; }
   .application { align-items: flex-start; flex-wrap: wrap; padding: 15px; }
   .details > div { display: grid; gap: 5px; }
   .approveButton { width: 100%; }
