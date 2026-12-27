@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import {
+  completeStaffAppointment,
   decideStaffAppointment,
   getStaffClinicalRecords,
   getStaffFollowUps,
@@ -18,7 +19,7 @@ import { DoctorWorkspacePages, type DoctorAuxiliaryView } from './DoctorWorkspac
 import styles from './DoctorFlow.module.css';
 
 type DoctorView = 'dashboard' | 'appointments' | 'calendar' | 'patients' | 'patient-details' | 'appointment-details' | DoctorAuxiliaryView;
-type AppointmentStatus = 'Confirmed' | 'Pending' | 'Completed' | 'Declined';
+type AppointmentStatus = 'Confirmed' | 'Pending' | 'Completed' | 'Declined' | 'Cancelled';
 type Appointment = {
   id: string;
   petId: string | null;
@@ -26,6 +27,7 @@ type Appointment = {
   pet: string;
   species: string;
   service: string;
+  scheduledAt: string;
   date: string;
   time: string;
   status: AppointmentStatus;
@@ -144,13 +146,22 @@ function mapAppointment(appointment: ApiAppointment): Appointment {
     pet: appointment.petName,
     species: appointment.petSpecies ?? 'Pet',
     service: appointment.serviceName,
+    scheduledAt: appointment.scheduledAt,
     date: `${dateValues.year}-${dateValues.month}-${dateValues.day}`,
     time: date.toLocaleTimeString('en-PH', {
       timeZone: 'Asia/Manila',
       hour: 'numeric',
       minute: '2-digit',
     }),
-    status: appointment.status === 'confirmed' ? 'Confirmed' : 'Pending',
+    status: appointment.status === 'confirmed'
+      ? 'Confirmed'
+      : appointment.status === 'completed'
+        ? 'Completed'
+        : appointment.status === 'declined'
+          ? 'Declined'
+          : appointment.status === 'cancelled'
+            ? 'Cancelled'
+            : 'Pending',
     reason: appointment.notes || 'No visit notes provided.',
     requestSource: appointment.requestSource,
   };
@@ -197,6 +208,7 @@ type DoctorAction =
   | { type: 'CLINICAL_DATA_FAILED'; message: string }
   | { type: 'SAVING_APPOINTMENT'; id: string }
   | { type: 'APPOINTMENT_DECIDED'; id: string; status: 'Confirmed' | 'Declined' }
+  | { type: 'APPOINTMENT_COMPLETED'; id: string }
   | { type: 'APPOINTMENT_ACTION_FAILED'; message: string }
   | { type: 'MOVE_WEEK'; amount: number }
   | { type: 'CLEAR_MESSAGE' };
@@ -273,6 +285,13 @@ function doctorReducer(state: DoctorState, action: DoctorAction): DoctorState {
           : state.appointments.filter((item) => item.id !== action.id),
         savingAppointmentId: null,
         message: action.status === 'Confirmed' ? 'Appointment request confirmed.' : 'Appointment request declined.',
+      };
+    case 'APPOINTMENT_COMPLETED':
+      return {
+        ...state,
+        appointments: state.appointments.map((item) => item.id === action.id ? { ...item, status: 'Completed' } : item),
+        savingAppointmentId: null,
+        message: 'Visit marked complete.',
       };
     case 'APPOINTMENT_ACTION_FAILED':
       return { ...state, savingAppointmentId: null, appointmentsError: action.message };
@@ -411,6 +430,8 @@ export function DoctorFlow({ doctorName, onSignOut }: DoctorFlowProps) {
     ...(pendingCount > 0 ? [{ key: 'appointments', text: `${pendingCount} appointment request${pendingCount === 1 ? '' : 's'} need review`, icon: 'bell' as const }] : []),
   ];
   const selectedAppointment = state.appointments.find((item) => item.id === state.selectedAppointmentId);
+  const canCompleteSelectedAppointment = selectedAppointment?.status === 'Confirmed'
+    && Date.parse(selectedAppointment.scheduledAt) <= Date.now();
   const selectedPatient = state.patients.find((item) => item.id === state.selectedPatientId);
   const visiblePatients = useMemo(() => {
     const query = state.search.trim().toLowerCase();
@@ -453,6 +474,19 @@ export function DoctorFlow({ doctorName, onSignOut }: DoctorFlowProps) {
       dispatch({
         type: 'APPOINTMENT_ACTION_FAILED',
         message: error instanceof Error ? error.message : 'Could not update this appointment.',
+      });
+    }
+  };
+  const completeAppointment = async (id: string) => {
+    dispatch({ type: 'SAVING_APPOINTMENT', id });
+    try {
+      await completeStaffAppointment(id);
+      await Promise.all([loadSchedule(), loadPatients()]);
+      dispatch({ type: 'APPOINTMENT_COMPLETED', id });
+    } catch (error) {
+      dispatch({
+        type: 'APPOINTMENT_ACTION_FAILED',
+        message: error instanceof Error ? error.message : 'Could not complete this appointment.',
       });
     }
   };
@@ -664,7 +698,12 @@ export function DoctorFlow({ doctorName, onSignOut }: DoctorFlowProps) {
                 {state.patientRecords.map((record) => <p key={record.id}><b>{record.recordType} · {new Date(record.createdAt).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' })}</b><small>{record.summary}</small></p>)}
               </article></div>
               <div className={styles.panelHeader}><div><h2>Visit history</h2><p>Appointments for {selectedPatient.name}</p></div></div>
-              <AppointmentTable appointments={state.appointments.filter((item) => item.petId === selectedPatient.id)} onOpen={openAppointment} />
+              <AppointmentTable
+                appointments={state.appointments
+                  .filter((item) => item.petId === selectedPatient.id)
+                  .sort((left, right) => left.scheduledAt.localeCompare(right.scheduledAt))}
+                onOpen={openAppointment}
+              />
             </section>
           )}
 
@@ -678,7 +717,23 @@ export function DoctorFlow({ doctorName, onSignOut }: DoctorFlowProps) {
               </div>
               {selectedAppointment.status === 'Pending' && selectedAppointment.requestSource === 'doctor_follow_up' && <div className={styles.confirmedNote}>This revisit is pending the pet owner’s response.</div>}
               {selectedAppointment.status === 'Pending' && selectedAppointment.requestSource === 'owner' && <div className={styles.detailActions}><button type="button" className={styles.secondaryButton} disabled={state.savingAppointmentId !== null} onClick={() => void decideAppointment(selectedAppointment.id, 'decline')}>Decline request</button><button type="button" className={styles.primaryButton} disabled={state.savingAppointmentId !== null} onClick={() => void decideAppointment(selectedAppointment.id, 'confirm')}>{state.savingAppointmentId === selectedAppointment.id ? 'Saving…' : '✓  Confirm appointment'}</button></div>}
-              {selectedAppointment.status === 'Confirmed' && <div className={styles.confirmedNote}>This appointment is confirmed and added to your schedule.</div>}
+              {selectedAppointment.status === 'Confirmed' && (
+                <>
+                  <div className={styles.confirmedNote}>This appointment is confirmed and added to your schedule. Clinical notes can be saved separately.</div>
+                  <div className={styles.detailActions}>
+                    <button
+                      type="button"
+                      className={styles.primaryButton}
+                      disabled={state.savingAppointmentId !== null || !canCompleteSelectedAppointment}
+                      onClick={() => void completeAppointment(selectedAppointment.id)}
+                    >
+                      {state.savingAppointmentId === selectedAppointment.id ? 'Saving…' : '✓  Mark visit complete'}
+                    </button>
+                  </div>
+                  {!canCompleteSelectedAppointment && <p className={styles.emptyNotice}>Completion is available after the scheduled start time.</p>}
+                </>
+              )}
+              {selectedAppointment.status === 'Completed' && <div className={styles.confirmedNote}>This visit is marked complete. Clinical notes are managed separately in Clinical records.</div>}
             </section>
           )}
 

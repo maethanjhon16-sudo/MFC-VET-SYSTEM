@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS appointments (
   scheduled_at timestamptz NOT NULL,
   duration_minutes integer NOT NULL DEFAULT 30 CHECK (duration_minutes > 0),
   notes text NOT NULL DEFAULT '',
-  status text NOT NULL CHECK (status IN ('pending', 'confirmed', 'declined', 'cancelled')),
+  status text NOT NULL CHECK (status IN ('pending', 'confirmed', 'completed', 'declined', 'cancelled')),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -84,6 +84,11 @@ ALTER TABLE appointments
 
 ALTER TABLE appointments
   ADD COLUMN IF NOT EXISTS updated_by text REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_status_check;
+ALTER TABLE appointments
+  ADD CONSTRAINT appointments_status_check
+  CHECK (status IN ('pending', 'confirmed', 'completed', 'declined', 'cancelled'));
 
 CREATE INDEX IF NOT EXISTS appointments_owner_schedule_idx
   ON appointments (owner_id, scheduled_at DESC);
@@ -412,6 +417,7 @@ BEGIN
       WHEN TG_OP = 'INSERT' AND new_row ->> 'request_source' = 'doctor_follow_up' THEN 'revisit_suggested'
       WHEN TG_OP = 'INSERT' THEN 'appointment_requested'
       WHEN (old_row ->> 'status') IS NOT DISTINCT FROM (new_row ->> 'status') THEN 'appointment_updated'
+      WHEN new_row ->> 'status' = 'completed' THEN 'appointment_completed'
       WHEN new_row ->> 'status' = 'confirmed' THEN 'appointment_confirmed'
       WHEN new_row ->> 'status' = 'declined' THEN 'appointment_declined'
       ELSE 'appointment_cancelled'
@@ -420,13 +426,17 @@ BEGIN
       WHEN 'revisit_suggested' THEN 'Veterinarian suggested a revisit'
       WHEN 'appointment_requested' THEN 'Appointment request scheduled'
       WHEN 'appointment_updated' THEN 'Appointment details updated'
+      WHEN 'appointment_completed' THEN 'Appointment completed'
       WHEN 'appointment_confirmed' THEN 'Appointment confirmed'
       WHEN 'appointment_declined' THEN 'Appointment request declined'
       ELSE 'Appointment request cancelled'
     END;
     detail_value := (new_row ->> 'pet_name') || ' · ' || (new_row ->> 'service_id');
     IF (TG_OP = 'INSERT' AND new_row ->> 'request_source' = 'doctor_follow_up')
-       OR (TG_OP = 'UPDATE' AND new_row ->> 'request_source' = 'owner') THEN
+       OR (TG_OP = 'UPDATE' AND (
+         new_row ->> 'request_source' = 'owner'
+         OR event_type_value = 'appointment_completed'
+       )) THEN
       owner_id_value := new_row ->> 'owner_id';
     END IF;
   ELSIF TG_TABLE_NAME = 'clinical_records' THEN

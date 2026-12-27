@@ -76,7 +76,7 @@
 .status { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 20px; color: #38744d; background: #e8f3e8; font-size: 9px; font-weight: 800; }
 .pending { color: #886b28; background: #fcf3dc; }
 .completed { color: #526e95; background: #edf2fb; }
-.declined { color: #a45b50; background: #fbefed; }
+.declined, .cancelled { color: #a45b50; background: #fbefed; }
 .textButton { padding: 4px 0; border: 0; color: #39704e; background: none; font-size: 10px; font-weight: 800; white-space: nowrap; }
 .textButton:hover, .metricLink:hover { text-decoration: underline; }
 .requestList { display: grid; }

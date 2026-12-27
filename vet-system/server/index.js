@@ -10,6 +10,7 @@ import { hashPassword, verifyPassword } from './passwords.js';
 import {
   appointmentServices,
   availableAppointmentTimes,
+  canCompleteAppointment,
   isValidAppointmentTime,
   isWithinDoctorAvailability,
 } from './appointmentRules.js';
@@ -271,7 +272,7 @@ async function staffPetAccess(req, petId) {
        AND ($2 = 'admin' OR EXISTS (
          SELECT 1 FROM appointments a
          WHERE a.pet_id = p.id AND a.doctor_id = $3
-           AND a.status IN ('pending', 'confirmed')
+           AND a.status IN ('pending', 'confirmed', 'completed')
        ) OR EXISTS (
          SELECT 1 FROM doctor_conversations c
          WHERE c.pet_id = p.id AND c.owner_id = p.owner_id AND c.doctor_id = $3
@@ -1510,15 +1511,15 @@ app.get('/api/staff/patients', requireClinicalStaff, asyncRoute(async (req, res)
     `SELECT p.id, p.name, p.species, p.breed, p.date_of_birth, p.created_at,
             o.full_name AS owner_name, o.email AS owner_email, o.phone AS owner_phone,
             MAX(a.scheduled_at) FILTER (
-              WHERE a.status = 'confirmed' AND a.scheduled_at <= now()
+      WHERE a.status IN ('confirmed', 'completed') AND a.scheduled_at <= now()
             ) AS last_visit
      FROM pets p
      JOIN users o ON o.id = p.owner_id
-     JOIN appointments a ON a.pet_id = p.id AND a.status IN ('pending', 'confirmed')
+     JOIN appointments a ON a.pet_id = p.id AND a.status IN ('pending', 'confirmed', 'completed')
      WHERE ($1 = 'admin' OR a.doctor_id = $2)
      GROUP BY p.id, o.id
      ORDER BY MAX(a.scheduled_at) FILTER (
-       WHERE a.status = 'confirmed' AND a.scheduled_at <= now()
+       WHERE a.status IN ('confirmed', 'completed') AND a.scheduled_at <= now()
      ) DESC NULLS LAST, p.name ASC`,
     [req.user.role, req.user.id],
   );
@@ -2267,9 +2268,12 @@ app.get('/api/staff/schedule', requireClinicalStaff, asyncRoute(async (req, res)
      JOIN users o ON o.id = a.owner_id
      LEFT JOIN pets p ON p.id = a.pet_id
      LEFT JOIN users d ON d.id = a.doctor_id
-     WHERE a.status IN ('pending', 'confirmed')
+     WHERE a.status IN ('pending', 'confirmed', 'completed')
        AND ($1 = 'admin' OR a.doctor_id = $2)
-     ORDER BY a.scheduled_at ASC
+     ORDER BY
+       CASE WHEN a.status = 'completed' THEN 1 ELSE 0 END,
+       CASE WHEN a.status = 'completed' THEN a.scheduled_at END DESC NULLS LAST,
+       CASE WHEN a.status <> 'completed' THEN a.scheduled_at END ASC NULLS LAST
      LIMIT 500`,
     [req.user.role, req.user.id],
   );
@@ -2361,6 +2365,61 @@ app.post('/api/staff/appointments/:id/decision', requireSameOrigin, requireClini
     }
     if (error.code === '23505') {
       return res.status(409).json({ error: 'That time was just booked. Refresh the schedule and choose another slot.' });
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
+app.post('/api/staff/appointments/:id/complete', requireSameOrigin, requireClinicalStaff, asyncRoute(async (req, res) => {
+  const client = await pool.connect();
+  let transactionOpen = false;
+  try {
+    await client.query('BEGIN');
+    transactionOpen = true;
+    const appointmentResult = await client.query(
+      `SELECT id, status, scheduled_at
+       FROM appointments
+       WHERE id = $1 AND ($2 = 'admin' OR doctor_id = $3)
+       FOR UPDATE`,
+      [req.params.id, req.user.role, req.user.id],
+    );
+    const appointment = appointmentResult.rows[0];
+    if (!appointment) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(404).json({ error: 'That appointment was not found or is assigned to another doctor.' });
+    }
+    if (!canCompleteAppointment(appointment.status, appointment.scheduled_at)) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(409).json({
+        error: appointment.status !== 'confirmed'
+          ? 'Only confirmed appointments can be completed.'
+          : 'This appointment can be completed after its scheduled start time.',
+      });
+    }
+
+    const result = await client.query(
+      `UPDATE appointments
+       SET status = 'completed', updated_by = $2, updated_at = now()
+       WHERE id = $1
+       RETURNING id, status`,
+      [appointment.id, req.user.id],
+    );
+    await client.query('COMMIT');
+    transactionOpen = false;
+    return res.json({ appointment: result.rows[0] });
+  } catch (error) {
+    if (transactionOpen) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('Appointment completion rollback failed.', {
+          code: rollbackError.code ?? 'ROLLBACK_FAILED',
+        });
+      }
     }
     throw error;
   } finally {
