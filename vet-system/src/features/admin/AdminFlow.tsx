@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import {
   approveDoctorApplication,
@@ -55,13 +55,25 @@ function formatEventType(eventType: string): string {
   return eventType.split('_').map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`).join(' ');
 }
 
+function mergeLatestActivity(
+  existing: ActivityNotification[],
+  latest: ActivityNotification[],
+): ActivityNotification[] {
+  const latestIds = new Set(latest.map((event) => event.id));
+  return [...latest, ...existing.filter((event) => !latestIds.has(event.id))];
+}
+
 export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignOut: () => void }) {
   const [view, setView] = useState<AdminView>('overview');
   const [applications, setApplications] = useState<DoctorApplication[]>([]);
   const [events, setEvents] = useState<ActivityNotification[]>([]);
+  const eventsRef = useRef<ActivityNotification[]>([]);
   const [pendingAppointments, setPendingAppointments] = useState(0);
   const [activeDoctors, setActiveDoctors] = useState(0);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [activityOffset, setActivityOffset] = useState(0);
+  const [hasMoreActivity, setHasMoreActivity] = useState(false);
+  const [loadingMoreActivity, setLoadingMoreActivity] = useState(false);
   const [activityReadFilter, setActivityReadFilter] = useState<ActivityReadFilter>('all');
   const [activityRoleFilter, setActivityRoleFilter] = useState<ActivityRoleFilter>('all');
   const [activityTypeFilter, setActivityTypeFilter] = useState('');
@@ -80,7 +92,15 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
         getStaffDoctors(),
       ]);
       setApplications(applicationResult.applications);
-      setEvents(activity.events);
+      const currentEvents = eventsRef.current;
+      const currentIds = new Set(currentEvents.map((event) => event.id));
+      const hasNewEvents = activity.events.some((event) => !currentIds.has(event.id));
+      const updatedEvents = mergeLatestActivity(currentEvents, activity.events);
+      eventsRef.current = updatedEvents;
+      setEvents(updatedEvents);
+      setActivityOffset(updatedEvents.length);
+      if (currentEvents.length === 0) setHasMoreActivity(activity.hasMore);
+      else if (hasNewEvents) setHasMoreActivity(true);
       setUnreadCount(activity.unreadCount);
       setPendingAppointments(appointments.appointments.length);
       setActiveDoctors(doctors.doctors.length);
@@ -123,14 +143,40 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
     }
   };
 
+  const loadMoreActivity = async () => {
+    if (loadingMoreActivity || !hasMoreActivity) return;
+    setLoadingMoreActivity(true);
+    setError(null);
+    try {
+      const activity = await getAdminActivity(activityOffset);
+      const currentEvents = eventsRef.current;
+      const knownIds = new Set(currentEvents.map((event) => event.id));
+      const updatedEvents = [
+        ...currentEvents,
+        ...activity.events.filter((event) => !knownIds.has(event.id)),
+      ];
+      eventsRef.current = updatedEvents;
+      setEvents(updatedEvents);
+      setActivityOffset(activity.nextOffset ?? activityOffset);
+      setHasMoreActivity(activity.hasMore);
+      setUnreadCount(activity.unreadCount);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Could not load older activity.');
+    } finally {
+      setLoadingMoreActivity(false);
+    }
+  };
+
   const markRead = async (event: ActivityNotification) => {
     if (event.readAt) return;
     setSavingRead(true);
     try {
       await markAdminActivityItemRead(event.id);
-      setEvents((current) => current.map((item) =>
+      const updatedEvents = eventsRef.current.map((item) =>
         item.id === event.id ? { ...item, readAt: new Date().toISOString() } : item,
-      ));
+      );
+      eventsRef.current = updatedEvents;
+      setEvents(updatedEvents);
       setUnreadCount((current) => Math.max(0, current - 1));
     } catch (readError) {
       setError(readError instanceof Error ? readError.message : 'Could not mark this activity as read.');
@@ -145,7 +191,9 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
     try {
       await markAdminActivityRead();
       const readAt = new Date().toISOString();
-      setEvents((current) => current.map((event) => event.readAt ? event : { ...event, readAt }));
+      const updatedEvents = eventsRef.current.map((event) => event.readAt ? event : { ...event, readAt });
+      eventsRef.current = updatedEvents;
+      setEvents(updatedEvents);
       setUnreadCount(0);
     } catch (readError) {
       setError(readError instanceof Error ? readError.message : 'Could not mark activity as read.');
@@ -353,8 +401,8 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
               </div>
               <p className={styles.activityFilterHint}>
                 {activityReadFilter === 'unread'
-                  ? `Showing unread activity${activityRoleFilter !== 'all' || activityTypeFilter ? ' matching the selected filters' : ''}.`
-                  : 'Unread entries appear before read entries.'}
+                  ? `Showing unread activity${activityRoleFilter !== 'all' || activityTypeFilter ? ' matching the selected filters' : ''}. Filters apply to loaded items.`
+                  : 'Unread entries appear before read entries. Filters apply to loaded items.'}
               </p>
             </div>
             <ActivityList
@@ -362,9 +410,17 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
               onRead={(event) => void markRead(event)}
               saving={savingRead}
               emptyText={hasActivityFilters
-                ? activityReadFilter === 'unread' ? 'No unread activity matches these filters.' : 'No activity matches these filters.'
+                ? activityReadFilter === 'unread'
+                  ? hasMoreActivity ? 'No unread activity matches these filters in the loaded items.' : 'No unread activity matches these filters.'
+                  : hasMoreActivity ? 'No activity matches these filters in the loaded items.' : 'No activity matches these filters.'
                 : 'New clinic activity will appear here.'}
             />
+            {hasMoreActivity && <div className={styles.activityPagination}>
+              <span>{events.length} activity updates loaded</span>
+              <button type="button" disabled={loadingMoreActivity} onClick={() => void loadMoreActivity()}>
+                {loadingMoreActivity ? 'Loading…' : 'Load older activity'}
+              </button>
+            </div>}
             {unreadCount > 0 && <p className={styles.feedFooter}>{unreadCount} unread update{unreadCount === 1 ? '' : 's'} · refreshes every 20 seconds</p>}
           </section>}
 

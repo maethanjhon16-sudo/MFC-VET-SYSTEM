@@ -148,6 +148,9 @@ profile, availability, and preferences through authenticated staff APIs backed b
 totals and reminders are derived from those responses. Search, selected items, filters, and unsaved
 form drafts remain transient in the browser.
 
+The admin activity feed prioritizes unread updates and loads older entries in pages. Its role, event
+type, and read-status filters apply to the activity entries currently loaded.
+
 `npm run test` runs the focused appointment time-validation tests. `npm run icons` skips icons that
 already exist; use `npm run icons -- --force` to re-download all.
 Owner icon URLs were generated 2026-11-10 and expire 2026-11-17.

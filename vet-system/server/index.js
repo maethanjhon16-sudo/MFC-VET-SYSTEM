@@ -2427,14 +2427,25 @@ app.post('/api/staff/appointments/:id/complete', requireSameOrigin, requireClini
   }
 }));
 
-app.get('/api/admin/activity', requireAdministrator, asyncRoute(async (_req, res) => {
+app.get('/api/admin/activity', requireAdministrator, asyncRoute(async (req, res) => {
+  const rawOffset = req.query.offset ?? '0';
+  if (
+    typeof rawOffset !== 'string'
+    || !/^\d+$/.test(rawOffset)
+    || !Number.isSafeInteger(Number(rawOffset))
+  ) {
+    return res.status(400).json({ error: 'Activity offset must be a non-negative integer.' });
+  }
+  const offset = Number(rawOffset);
+  const pageSize = 150;
   const [events, unread] = await Promise.all([
     pool.query(
       `SELECT id, actor_name, actor_role, event_type, title, detail,
               entity_type, entity_id, created_at, admin_read_at AS read_at
        FROM activity_events
        ORDER BY (admin_read_at IS NULL) DESC, created_at DESC
-       LIMIT 150`,
+       LIMIT $1 OFFSET $2`,
+      [pageSize + 1, offset],
     ),
     pool.query(
       `SELECT count(*)::integer AS count
@@ -2442,9 +2453,12 @@ app.get('/api/admin/activity', requireAdministrator, asyncRoute(async (_req, res
        WHERE admin_read_at IS NULL`,
     ),
   ]);
+  const hasMore = events.rows.length > pageSize;
   return res.json({
-    events: events.rows.map(activityEventDto),
+    events: events.rows.slice(0, pageSize).map(activityEventDto),
     unreadCount: unread.rows[0].count,
+    hasMore,
+    nextOffset: hasMore ? offset + pageSize : null,
   });
 }));
 

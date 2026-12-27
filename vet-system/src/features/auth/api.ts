@@ -163,8 +163,14 @@ export interface ActivityNotification {
   readAt: string | null;
 }
 
-export function getAdminActivity() {
-  return request<{ events: ActivityNotification[]; unreadCount: number }>('/api/admin/activity', undefined, 'GET');
+export function getAdminActivity(offset = 0) {
+  const query = new URLSearchParams({ offset: String(offset) });
+  return request<{
+    events: ActivityNotification[];
+    unreadCount: number;
+    hasMore: boolean;
+    nextOffset: number | null;
+  }>(`/api/admin/activity?${query}`, undefined, 'GET');
 }
 
 export function markAdminActivityRead() {
