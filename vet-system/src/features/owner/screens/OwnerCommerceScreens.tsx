@@ -245,7 +245,7 @@ export function OwnerOrders({ nav }: { nav: OwnerNav }) {
         {orders.map((order) => (
           <article className={`${s.card} ${s.orderCard}`} key={order.id}>
             <div className={s.orderCardHeader}>
-              <div><small>ORDER</small><h2>#{order.id.slice(0, 8).toUpperCase()}</h2><time>{orderDate(order.createdAt)}</time></div>
+              <div><small>ORDER</small><h2>#{order.id.slice(0, 8).toUpperCase()}</h2><time>{orderDate(order.createdAt)}</time>{order.status === 'pending' && <small>Automatically cancels after 48 hours if not confirmed.</small>}</div>
               <span className={`${s.badge} ${order.status === 'cancelled' || order.status === 'pending' ? s.badgeWarn : order.status === 'completed' ? s.badgeOk : s.badgeSage}`}>{ORDER_STATUS[order.status]}</span>
             </div>
             <ul className={s.orderItemList}>

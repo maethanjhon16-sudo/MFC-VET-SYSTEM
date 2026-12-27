@@ -501,10 +501,31 @@ BEGIN
     IF TG_OP = 'UPDATE' AND (old_row ->> 'status') IS NOT DISTINCT FROM (new_row ->> 'status') THEN
       RETURN NEW;
     END IF;
-    actor_id_value := COALESCE(new_row ->> 'updated_by', new_row ->> 'owner_id');
+    actor_id_value := CASE
+      WHEN TG_OP = 'UPDATE'
+        AND old_row ->> 'status' = 'pending'
+        AND new_row ->> 'status' = 'cancelled'
+        AND new_row ->> 'updated_by' IS NULL
+      THEN NULL
+      ELSE COALESCE(new_row ->> 'updated_by', new_row ->> 'owner_id')
+    END;
     event_type_value := CASE WHEN TG_OP = 'INSERT' THEN 'order_placed' ELSE 'order_updated' END;
-    title_value := CASE WHEN TG_OP = 'INSERT' THEN 'Shop order placed' ELSE 'Shop order updated' END;
-    detail_value := CASE WHEN TG_OP = 'INSERT' THEN 'A pet owner submitted a product order.' ELSE 'Order status changed to ' || replace(new_row ->> 'status', '_', ' ') || '.' END;
+    title_value := CASE
+      WHEN TG_OP = 'INSERT' THEN 'Shop order placed'
+      WHEN old_row ->> 'status' = 'pending'
+        AND new_row ->> 'status' = 'cancelled'
+        AND new_row ->> 'updated_by' IS NULL THEN 'Shop order expired'
+      ELSE 'Shop order updated'
+    END;
+    detail_value := CASE
+      WHEN TG_OP = 'INSERT' THEN 'A pet owner submitted a product order.'
+      WHEN old_row ->> 'status' = 'pending'
+        AND new_row ->> 'status' = 'cancelled'
+        AND new_row ->> 'updated_by' IS NULL
+      THEN 'Order expired after 48 hours without clinic confirmation.'
+        || CASE WHEN old_row ->> 'stock_reserved' = 'true' THEN ' Reserved stock was returned to inventory.' ELSE '' END
+      ELSE 'Order status changed to ' || replace(new_row ->> 'status', '_', ' ') || '.'
+    END;
     owner_id_value := new_row ->> 'owner_id';
   ELSIF TG_TABLE_NAME = 'inventory_stock' THEN
     IF new_row ->> 'updated_by' IS NULL THEN

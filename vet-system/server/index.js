@@ -14,6 +14,7 @@ import {
   isWithinDoctorAvailability,
 } from './appointmentRules.js';
 import { canTransitionOrderStatus, getInventoryShortages } from './orderRules.js';
+import { expirePendingOrders } from './orderExpiration.js';
 import { productCatalog } from './productCatalog.js';
 import {
   RESETTABLE_ROLES,
@@ -87,6 +88,58 @@ const passwordResetConfirmLimiter = rateLimit({
 });
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+}
+
+let orderExpiryTimer = null;
+let orderExpiryScheduleRequest = 0;
+let orderExpiryTimerGeneration = 0;
+const ORDER_EXPIRY_RETRY_DELAY_MS = 15_000;
+
+async function scheduleNextPendingOrderExpiry(minimumDelay = 0) {
+  if (!pool) return;
+  const requestGeneration = ++orderExpiryScheduleRequest;
+  const result = await pool.query(
+    `SELECT MIN(created_at + interval '48 hours') AS "nextExpiryAt"
+     FROM orders
+     WHERE status = 'pending'`,
+  );
+  if (requestGeneration !== orderExpiryScheduleRequest) return;
+  const timerGeneration = ++orderExpiryTimerGeneration;
+  if (orderExpiryTimer) clearTimeout(orderExpiryTimer);
+  orderExpiryTimer = null;
+
+  const nextExpiryAt = result.rows[0]?.nextExpiryAt;
+  if (!nextExpiryAt) return;
+
+  const delay = Math.max(minimumDelay, new Date(nextExpiryAt).getTime() - Date.now());
+  orderExpiryTimer = setTimeout(() => {
+    if (timerGeneration !== orderExpiryTimerGeneration) return;
+    orderExpiryTimer = null;
+    void processExpiredPendingOrders()
+      .then((count) => {
+        if (count > 0) console.info(`Automatically expired ${count} pending order(s).`);
+      })
+      .catch((error) => {
+        console.error('Pending order expiry failed.', { code: error.code ?? 'INTERNAL_ERROR' });
+      });
+  }, delay);
+  orderExpiryTimer.unref();
+}
+
+function refreshPendingOrderExpirySchedule(minimumDelay = 0) {
+  void scheduleNextPendingOrderExpiry(minimumDelay).catch((error) => {
+    console.error('Pending order expiry scheduling failed.', { code: error.code ?? 'INTERNAL_ERROR' });
+  });
+}
+
+async function processExpiredPendingOrders() {
+  if (!pool) return 0;
+  await ensureSchema();
+  const count = await expirePendingOrders(pool);
+  if (count > 0 || !orderExpiryTimer) {
+    refreshPendingOrderExpirySchedule(count === 0 ? ORDER_EXPIRY_RETRY_DELAY_MS : 0);
+  }
+  return count;
 }
 
 function cookieOptions() {
@@ -1206,6 +1259,7 @@ app.post('/api/owner/conversations/:id/messages', requireSameOrigin, requireOwne
 }));
 
 app.get('/api/owner/orders', requireOwner, asyncRoute(async (req, res) => {
+  await processExpiredPendingOrders();
   const result = await pool.query(
     `SELECT o.id, o.status, o.payment_method AS "paymentMethod",
             o.fulfillment_method AS "fulfillmentMethod",
@@ -1227,6 +1281,7 @@ app.get('/api/owner/orders', requireOwner, asyncRoute(async (req, res) => {
 }));
 
 app.get('/api/owner/inventory', requireOwner, asyncRoute(async (_req, res) => {
+  await processExpiredPendingOrders();
   const result = await pool.query(
     'SELECT product_id AS "productId", quantity, updated_at AS "updatedAt" FROM inventory_stock ORDER BY product_id',
   );
@@ -1279,6 +1334,7 @@ app.post('/api/owner/orders', requireSameOrigin, requireOwner, appointmentLimite
   const total = lines.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   if (total <= 0 || total > 10000000) return res.status(400).json({ error: 'The order total is outside the allowed range.' });
 
+  await processExpiredPendingOrders();
   const client = await pool.connect();
   let transactionOpen = false;
   try {
@@ -1336,6 +1392,7 @@ app.post('/api/owner/orders', requireSameOrigin, requireOwner, appointmentLimite
     }
     await client.query('COMMIT');
     transactionOpen = false;
+    refreshPendingOrderExpirySchedule();
     return res.status(201).json({ order: { id: orderId, status: 'pending', totalAmount: total } });
   } catch (error) {
     if (transactionOpen) await client.query('ROLLBACK');
@@ -2107,6 +2164,7 @@ app.put('/api/staff/preferences', requireSameOrigin, requireClinicalStaff, async
 }));
 
 app.get('/api/staff/orders', requireClinicalStaff, asyncRoute(async (_req, res) => {
+  await processExpiredPendingOrders();
   const result = await pool.query(
         `SELECT o.id, o.status, o.payment_method AS "paymentMethod",
           o.fulfillment_method AS "fulfillmentMethod",
@@ -2134,6 +2192,7 @@ app.patch('/api/staff/orders/:id/status', requireSameOrigin, requireClinicalStaf
     return res.status(400).json({ error: 'Choose a valid order status.' });
   }
 
+  await processExpiredPendingOrders();
   const client = await pool.connect();
   let transactionOpen = false;
   try {
@@ -2188,6 +2247,7 @@ app.patch('/api/staff/orders/:id/status', requireSameOrigin, requireClinicalStaf
     );
     await client.query('COMMIT');
     transactionOpen = false;
+    refreshPendingOrderExpirySchedule();
     res.json({ order: result.rows[0] });
   } catch (error) {
     if (transactionOpen) await client.query('ROLLBACK');
@@ -2499,4 +2559,13 @@ app.use((error, req, res, _next) => {
 const port = Number(process.env.PORT ?? (isProduction ? 3000 : 3001));
 app.listen(port, '0.0.0.0', () => {
   console.log(`MFC PET LIFE server listening on port ${port}. Database target fingerprint: ${databaseTargetFingerprint}.`);
+  if (pool) {
+    void processExpiredPendingOrders()
+      .then((count) => {
+        if (count > 0) console.info(`Automatically expired ${count} pending order(s).`);
+      })
+      .catch((error) => {
+        console.error('Pending order expiry failed.', { code: error.code ?? 'INTERNAL_ERROR' });
+      });
+  }
 });
