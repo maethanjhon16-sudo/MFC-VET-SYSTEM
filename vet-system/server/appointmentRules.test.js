@@ -4,6 +4,7 @@ import {
   appointmentServices,
   availableAppointmentTimes,
   canCompleteAppointment,
+  canRequestAppointmentChange,
   isValidAppointmentTime,
   isWithinDoctorAvailability,
 } from './appointmentRules.js';
@@ -38,6 +39,15 @@ test('only confirmed appointments can be completed once their scheduled start ha
   assert.equal(canCompleteAppointment('pending', '2026-11-11T00:00:00.000Z', now), false);
   assert.equal(canCompleteAppointment('completed', '2026-11-11T00:00:00.000Z', now), false);
   assert.equal(canCompleteAppointment('confirmed', 'not-a-date', now), false);
+});
+
+test('only future confirmed appointments can be changed by their owner', () => {
+  assert.equal(canRequestAppointmentChange('confirmed', '2026-11-12T00:00:01.000Z', now), true);
+  assert.equal(canRequestAppointmentChange('confirmed', '2026-11-12T00:00:00.000Z', now), false);
+  assert.equal(canRequestAppointmentChange('confirmed', '2026-11-11T23:59:59.000Z', now), false);
+  assert.equal(canRequestAppointmentChange('pending', '2026-11-13T00:00:00.000Z', now), false);
+  assert.equal(canRequestAppointmentChange('completed', '2026-11-13T00:00:00.000Z', now), false);
+  assert.equal(canRequestAppointmentChange('confirmed', 'not-a-date', now), false);
 });
 
 test('checks selected doctor availability using Manila weekday and hours', () => {

@@ -84,6 +84,11 @@
 .cancelRequest:disabled, .confirmRequest:disabled { cursor: wait; opacity: .6; }
 .appointmentActions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; }
 .appointmentActions .confirmRequest, .appointmentActions .cancelRequest { min-height: 38px; padding: 0 12px; font-size: 11px; }
+.changeRequestForm { display: grid; flex: 0 0 100%; gap: 14px; margin-top: 6px; padding: 18px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-off); }
+.changeRequestHeading { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--color-ink); font-size: 14px; }
+.changeRequestFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.changeRequestNotice, .pendingChangeNotice { margin: 0; color: var(--color-mute); font-size: 12px; line-height: 1.5; }
+.pendingChangeNotice { flex: 0 0 100%; padding: 12px 14px; border-radius: 10px; color: #745a1e; background: var(--color-warnbg); }
 .empty { margin: 0; padding: 36px 20px; color: var(--color-mute); text-align: center; }
 .emptyCard { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .emptyCard h2 { margin: 0; color: var(--color-ink); }
@@ -111,6 +116,8 @@
   .appointmentInfo { flex-basis: calc(100% - 90px); }
   .status { margin-left: 82px; }
   .appointmentActions { margin-left: auto; }
+  .changeRequestFields { grid-template-columns: 1fr; }
+  .changeRequestForm { flex-basis: 100%; }
   .appointment > .cancelRequest { margin-left: auto; }
 }
 
@@ -124,4 +131,5 @@
   .listHeading { align-items: flex-start; flex-direction: column; }
   .status { margin-left: 0; }
   .appointmentActions, .appointment > .cancelRequest { margin-left: 0; }
+  .changeRequestHeading { align-items: flex-start; }
 }

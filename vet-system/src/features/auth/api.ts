@@ -296,6 +296,14 @@ export function markOwnerNotificationRead(id: string) {
 
 export type AppointmentStatus = 'pending' | 'confirmed' | 'completed' | 'declined' | 'cancelled';
 
+export interface PendingAppointmentChangeRequest {
+  id: string;
+  type: 'reschedule' | 'cancel';
+  requestedScheduledAt: string | null;
+  reason: string;
+  createdAt: string;
+}
+
 export interface Appointment {
   id: string;
   petId: string | null;
@@ -314,6 +322,20 @@ export interface Appointment {
   status: AppointmentStatus;
   requestSource: 'owner' | 'doctor_follow_up';
   createdAt: string;
+  pendingChangeRequest: PendingAppointmentChangeRequest | null;
+}
+
+export interface StaffAppointmentChangeRequest extends PendingAppointmentChangeRequest {
+  appointmentId: string;
+  appointmentScheduledAt: string;
+  appointmentStatus: AppointmentStatus;
+  petName: string;
+  serviceId: string;
+  serviceName: string;
+  doctorId: string | null;
+  doctorName: string | null;
+  ownerName: string;
+  ownerPhone: string | null;
 }
 
 export function getBookingDoctors() {
@@ -361,6 +383,16 @@ export function cancelOwnerAppointment(id: string) {
   return request<{ cancelled: boolean }>(`/api/owner/appointments/${encodeURIComponent(id)}/cancel`);
 }
 
+export function createOwnerAppointmentChangeRequest(
+  id: string,
+  input: { type: 'reschedule' | 'cancel'; scheduledAt?: string; reason: string },
+) {
+  return request<{ request: PendingAppointmentChangeRequest }>(
+    `/api/owner/appointments/${encodeURIComponent(id)}/change-requests`,
+    input,
+  );
+}
+
 export function decideOwnerFollowUpAppointment(id: string, decision: 'confirm' | 'decline') {
   return request<{ appointment: { id: string; status: AppointmentStatus } }>(
     `/api/owner/appointments/${encodeURIComponent(id)}/decision`,
@@ -370,6 +402,21 @@ export function decideOwnerFollowUpAppointment(id: string, decision: 'confirm' |
 
 export function getStaffAppointments() {
   return request<{ appointments: Appointment[] }>('/api/staff/appointments', undefined, 'GET');
+}
+
+export function getStaffAppointmentChangeRequests() {
+  return request<{ requests: StaffAppointmentChangeRequest[] }>(
+    '/api/staff/appointment-change-requests',
+    undefined,
+    'GET',
+  );
+}
+
+export function decideStaffAppointmentChangeRequest(id: string, decision: 'approve' | 'decline') {
+  return request<{ request: { id: string; status: 'approved' | 'declined' } }>(
+    `/api/staff/appointment-change-requests/${encodeURIComponent(id)}/decision`,
+    { decision },
+  );
 }
 
 export function getStaffSchedule() {

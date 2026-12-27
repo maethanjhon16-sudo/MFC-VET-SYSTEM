@@ -109,6 +109,30 @@ CREATE INDEX IF NOT EXISTS appointments_pet_doctor_idx
   ON appointments (pet_id, doctor_id, scheduled_at DESC)
   WHERE pet_id IS NOT NULL AND status IN ('pending', 'confirmed');
 
+CREATE TABLE IF NOT EXISTS appointment_change_requests (
+  id text PRIMARY KEY,
+  appointment_id text NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,
+  request_type text NOT NULL CHECK (request_type IN ('reschedule', 'cancel')),
+  requested_scheduled_at timestamptz,
+  reason text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'declined')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  decided_at timestamptz,
+  decided_by text REFERENCES users(id) ON DELETE SET NULL,
+  CHECK (
+    (request_type = 'reschedule' AND requested_scheduled_at IS NOT NULL)
+    OR (request_type = 'cancel' AND requested_scheduled_at IS NULL)
+  )
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS appointment_change_requests_one_pending_idx
+  ON appointment_change_requests (appointment_id)
+  WHERE status = 'pending';
+
+CREATE INDEX IF NOT EXISTS appointment_change_requests_pending_created_idx
+  ON appointment_change_requests (created_at)
+  WHERE status = 'pending';
+
 CREATE TABLE IF NOT EXISTS clinical_records (
   id text PRIMARY KEY,
   pet_id text NOT NULL REFERENCES pets(id) ON DELETE CASCADE,
@@ -416,6 +440,9 @@ BEGIN
     event_type_value := CASE
       WHEN TG_OP = 'INSERT' AND new_row ->> 'request_source' = 'doctor_follow_up' THEN 'revisit_suggested'
       WHEN TG_OP = 'INSERT' THEN 'appointment_requested'
+      WHEN (old_row ->> 'status') IS NOT DISTINCT FROM (new_row ->> 'status')
+        AND (old_row ->> 'scheduled_at') IS DISTINCT FROM (new_row ->> 'scheduled_at')
+      THEN 'appointment_rescheduled'
       WHEN (old_row ->> 'status') IS NOT DISTINCT FROM (new_row ->> 'status') THEN 'appointment_updated'
       WHEN new_row ->> 'status' = 'completed' THEN 'appointment_completed'
       WHEN new_row ->> 'status' = 'confirmed' THEN 'appointment_confirmed'
@@ -426,12 +453,18 @@ BEGIN
       WHEN 'revisit_suggested' THEN 'Veterinarian suggested a revisit'
       WHEN 'appointment_requested' THEN 'Appointment request scheduled'
       WHEN 'appointment_updated' THEN 'Appointment details updated'
+      WHEN 'appointment_rescheduled' THEN 'Appointment rescheduled'
       WHEN 'appointment_completed' THEN 'Appointment completed'
       WHEN 'appointment_confirmed' THEN 'Appointment confirmed'
       WHEN 'appointment_declined' THEN 'Appointment request declined'
+      WHEN 'appointment_cancelled' AND old_row ->> 'status' = 'confirmed' THEN 'Appointment cancelled'
       ELSE 'Appointment request cancelled'
     END;
     detail_value := (new_row ->> 'pet_name') || ' · ' || (new_row ->> 'service_id');
+    IF event_type_value = 'appointment_rescheduled' THEN
+      detail_value := detail_value || ' · New time '
+        || to_char((new_row ->> 'scheduled_at')::timestamptz AT TIME ZONE 'Asia/Manila', 'Mon FMDD, YYYY FMHH:MI AM');
+    END IF;
     IF (TG_OP = 'INSERT' AND new_row ->> 'request_source' = 'doctor_follow_up')
        OR (TG_OP = 'UPDATE' AND (
          new_row ->> 'request_source' = 'owner'
