@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type For
 import {
   cancelOwnerAppointment,
   createOwnerAppointment,
+  createOwnerAppointmentChangeRequest,
   decideOwnerFollowUpAppointment,
   getOwnerAvailableTimes,
   getBookingDoctors,
@@ -10,6 +11,7 @@ import {
   type Appointment,
   type BookingDoctor,
   type OwnerPet,
+  type PendingAppointmentChangeRequest,
 } from '../../auth/api';
 import { SERVICES, getService } from '../data';
 import styles from './AppointmentScreens.module.css';
@@ -62,6 +64,148 @@ function displayTime(value: string): string {
     hour: 'numeric',
     minute: '2-digit',
   });
+}
+
+function AppointmentChangeForm({
+  appointment,
+  type,
+  onCancel,
+  onSubmitted,
+}: {
+  appointment: Appointment;
+  type: 'reschedule' | 'cancel';
+  onCancel: () => void;
+  onSubmitted: (request: PendingAppointmentChangeRequest) => void;
+}) {
+  const [date, setDate] = useState(() => manilaDateKey(appointment.scheduledAt));
+  const [availableTimes, setAvailableTimes] = useState<string[]>([]);
+  const [selectedTime, setSelectedTime] = useState('');
+  const [reason, setReason] = useState('');
+  const [loadingTimes, setLoadingTimes] = useState(type === 'reschedule');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [timesError, setTimesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (type !== 'reschedule') return;
+    if (!appointment.doctorId) {
+      setAvailableTimes([]);
+      setTimesError('This appointment has no assigned veterinarian, so it cannot be rescheduled online.');
+      setLoadingTimes(false);
+      return;
+    }
+
+    let active = true;
+    setAvailableTimes([]);
+    setSelectedTime('');
+    setLoadingTimes(true);
+    setTimesError(null);
+    getOwnerAvailableTimes({
+      date,
+      serviceId: appointment.serviceId,
+      doctorId: appointment.doctorId,
+    }).then(({ times }) => {
+      if (active) setAvailableTimes(times);
+    }).catch((loadError: unknown) => {
+      if (active) setTimesError(errorMessage(loadError, 'Could not check the veterinarian’s availability.'));
+    }).finally(() => {
+      if (active) setLoadingTimes(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [appointment.doctorId, appointment.serviceId, date, type]);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError(null);
+    if (type === 'reschedule' && !selectedTime) {
+      setError('Choose an available appointment time.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const requestedScheduledAt = type === 'reschedule'
+        ? new Date(`${date}T${selectedTime}:00+08:00`).toISOString()
+        : undefined;
+      const { request } = await createOwnerAppointmentChangeRequest(appointment.id, {
+        type,
+        ...(requestedScheduledAt ? { scheduledAt: requestedScheduledAt } : {}),
+        reason,
+      });
+      onSubmitted(request);
+    } catch (submitError) {
+      setError(errorMessage(submitError, 'Could not submit this appointment change request.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form className={styles.changeRequestForm} onSubmit={(event) => void submit(event)}>
+      <div className={styles.changeRequestHeading}>
+        <b>{type === 'reschedule' ? 'Request a new appointment time' : 'Request appointment cancellation'}</b>
+        <button type="button" className={styles.showAllButton} onClick={onCancel}>Close</button>
+      </div>
+      {type === 'reschedule' && (
+        <>
+          <p className={styles.changeRequestNotice}>
+            The current appointment stays confirmed while the clinic reviews your request. The new slot is not held until it is approved.
+          </p>
+          <div className={styles.changeRequestFields}>
+            <label className={styles.field}>
+              New date
+              <input
+                type="date"
+                required
+                min={manilaDate()}
+                max={manilaDate(90)}
+                value={date}
+                onChange={(event) => setDate(event.target.value)}
+              />
+            </label>
+            <label className={styles.field}>
+              Available time
+              <select
+                required
+                value={selectedTime}
+                disabled={loadingTimes || Boolean(timesError) || availableTimes.length === 0}
+                onChange={(event) => setSelectedTime(event.target.value)}
+              >
+                <option value="">
+                  {loadingTimes ? 'Checking availability…' : availableTimes.length ? 'Choose a time' : 'No available times'}
+                </option>
+                {availableTimes.map((time) => <option key={time} value={time}>{displayTime(time)}</option>)}
+              </select>
+              {timesError && <small className={styles.error} role="alert">{timesError}</small>}
+            </label>
+          </div>
+        </>
+      )}
+      <label className={styles.field}>
+        Note for the clinic <span><small>Optional · 500 characters max</small></span>
+        <textarea value={reason} maxLength={500} rows={3} onChange={(event) => setReason(event.target.value)} />
+      </label>
+      {type === 'cancel' && (
+        <p className={styles.changeRequestNotice}>
+          Your appointment remains confirmed unless the clinic approves this cancellation request.
+        </p>
+      )}
+      {error && <p className={styles.error} role="alert">{error}</p>}
+      <div className={styles.appointmentActions}>
+        <button
+          type="submit"
+          className={styles.confirmRequest}
+          disabled={submitting || (type === 'reschedule' && (loadingTimes || Boolean(timesError) || availableTimes.length === 0))}
+        >
+          {submitting ? 'Sending request…' : type === 'reschedule' ? 'Send reschedule request' : 'Send cancellation request'}
+        </button>
+        <button type="button" className={styles.cancelRequest} disabled={submitting} onClick={onCancel}>Keep appointment</button>
+      </div>
+    </form>
+  );
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -466,6 +610,7 @@ type AppointmentListAction =
   | { type: 'CANCELLING'; id: string }
   | { type: 'CANCELLED'; id: string }
   | { type: 'CANCEL_FAILED'; message: string }
+  | { type: 'CHANGE_REQUESTED'; id: string; request: PendingAppointmentChangeRequest }
   | { type: 'DECIDING'; id: string }
   | { type: 'DECIDED'; id: string; status: 'confirmed' | 'declined' };
 
@@ -486,6 +631,16 @@ function appointmentListReducer(state: AppointmentListState, action: Appointment
       };
     case 'CANCEL_FAILED':
       return { ...state, cancellingId: null, error: action.message };
+    case 'CHANGE_REQUESTED':
+      return {
+        ...state,
+        appointments: state.appointments.map((item) =>
+          item.id === action.id ? { ...item, pendingChangeRequest: action.request } : item,
+        ),
+        message: action.request.type === 'cancel'
+          ? 'Cancellation request sent. Your appointment remains confirmed until the clinic reviews it.'
+          : 'Reschedule request sent. The new time is not held until the clinic approves it.',
+      };
     case 'DECIDING':
       return { ...state, cancellingId: action.id, error: null, message: null };
     case 'DECIDED':
@@ -519,6 +674,7 @@ export function OwnerAppointments({ onBook, onCancel }: { onBook: () => void; on
   const [weekOffset, setWeekOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState(() => manilaDate());
   const [showAllAppointments, setShowAllAppointments] = useState(false);
+  const [activeChange, setActiveChange] = useState<{ appointmentId: string; type: 'reschedule' | 'cancel' } | null>(null);
   const dateSelectionTouched = useRef(false);
   const today = manilaDate();
   const weekStart = useMemo(() => {
@@ -692,38 +848,82 @@ export function OwnerAppointments({ onBook, onCancel }: { onBook: () => void; on
             ? <div className={`${styles.card} ${styles.emptyCard}`}><h2>No appointments yet</h2><p>Your submitted requests and confirmed visits will appear here.</p><button type="button" className={styles.primaryButton} onClick={onBook}>Book your first visit</button></div>
             : visibleAppointments.length === 0
               ? <div className={`${styles.card} ${styles.emptyCard}`}><h2>No visits scheduled for this day</h2><p>Choose another day in the calendar or review all appointment requests.</p><button type="button" className={styles.secondaryButton} onClick={() => setShowAllAppointments(true)}>Show all appointments</button></div>
-              : visibleAppointments.map((appointment) => (
-              <article className={`${styles.card} ${styles.appointment}`} key={appointment.id}>
-                <div className={styles.dateMark}>
-                  <span>{new Date(appointment.scheduledAt).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short' }).toUpperCase()}</span>
-                  <b>{new Date(appointment.scheduledAt).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', day: 'numeric' })}</b>
-                </div>
-                <div className={styles.appointmentInfo}>
-                  <h2>{appointment.petName} · {appointment.serviceName}</h2>
-                  <p>{displayDate(appointment.scheduledAt)}</p>
-                  <span>{appointment.doctorName ? `Dr. ${appointment.doctorName.replace(/^Dr\.?\s*/i, '')}` : 'Any available veterinarian'}</span>
-                  {appointment.notes && <small>{appointment.notes}</small>}
-                </div>
-                <span className={`${styles.status} ${styles[appointment.status]}`}>{appointment.status === 'pending' && appointment.requestSource === 'doctor_follow_up' ? 'Awaiting your confirmation' : STATUS_LABEL[appointment.status]}</span>
-                {appointment.status === 'pending' && (
-                  appointment.requestSource === 'doctor_follow_up'
-                    ? <div className={styles.appointmentActions}>
-                      <button type="button" className={styles.confirmRequest} disabled={state.cancellingId !== null} onClick={() => void decide(appointment.id, 'confirm')}>
-                        {state.cancellingId === appointment.id ? 'Saving…' : 'Confirm revisit'}
-                      </button>
-                      <button type="button" className={styles.cancelRequest} disabled={state.cancellingId !== null} onClick={() => void decide(appointment.id, 'decline')}>Decline</button>
+              : visibleAppointments.map((appointment) => {
+                const canRequestChange = appointment.status === 'confirmed'
+                  && new Date(appointment.scheduledAt).getTime() > Date.now();
+                const isEditingChange = activeChange?.appointmentId === appointment.id;
+                const pendingChange = appointment.pendingChangeRequest;
+                return (
+                  <article className={`${styles.card} ${styles.appointment}`} key={appointment.id}>
+                    <div className={styles.dateMark}>
+                      <span>{new Date(appointment.scheduledAt).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'short' }).toUpperCase()}</span>
+                      <b>{new Date(appointment.scheduledAt).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', day: 'numeric' })}</b>
                     </div>
-                    : <button
-                      type="button"
-                      className={styles.cancelRequest}
-                      disabled={state.cancellingId !== null}
-                      onClick={() => void cancel(appointment.id)}
-                    >
-                      {state.cancellingId === appointment.id ? 'Cancelling…' : 'Cancel request'}
-                    </button>
-                )}
-              </article>
-            ))}
+                    <div className={styles.appointmentInfo}>
+                      <h2>{appointment.petName} · {appointment.serviceName}</h2>
+                      <p>{displayDate(appointment.scheduledAt)}</p>
+                      <span>{appointment.doctorName ? `Dr. ${appointment.doctorName.replace(/^Dr\.?\s*/i, '')}` : 'Any available veterinarian'}</span>
+                      {appointment.notes && <small>{appointment.notes}</small>}
+                    </div>
+                    <span className={`${styles.status} ${styles[appointment.status]}`}>{appointment.status === 'pending' && appointment.requestSource === 'doctor_follow_up' ? 'Awaiting your confirmation' : STATUS_LABEL[appointment.status]}</span>
+                    {appointment.status === 'pending' && (
+                      appointment.requestSource === 'doctor_follow_up'
+                        ? <div className={styles.appointmentActions}>
+                          <button type="button" className={styles.confirmRequest} disabled={state.cancellingId !== null} onClick={() => void decide(appointment.id, 'confirm')}>
+                            {state.cancellingId === appointment.id ? 'Saving…' : 'Confirm revisit'}
+                          </button>
+                          <button type="button" className={styles.cancelRequest} disabled={state.cancellingId !== null} onClick={() => void decide(appointment.id, 'decline')}>Decline</button>
+                        </div>
+                        : <button
+                          type="button"
+                          className={styles.cancelRequest}
+                          disabled={state.cancellingId !== null}
+                          onClick={() => void cancel(appointment.id)}
+                        >
+                          {state.cancellingId === appointment.id ? 'Cancelling…' : 'Cancel request'}
+                        </button>
+                    )}
+                    {pendingChange && (
+                      <p className={styles.pendingChangeNotice} role="status">
+                        {appointment.status !== 'confirmed' || !canRequestChange
+                          ? 'This appointment change is still awaiting review, but the visit may no longer be eligible for approval. Contact the clinic for help.'
+                          : pendingChange.type === 'cancel'
+                          ? 'Cancellation request pending. Your appointment remains confirmed until the clinic approves it.'
+                          : `Reschedule request pending for ${displayDate(pendingChange.requestedScheduledAt ?? appointment.scheduledAt)}. Your current time remains confirmed until approval.`}
+                      </p>
+                    )}
+                    {canRequestChange && !pendingChange && !isEditingChange && (
+                      <div className={styles.appointmentActions}>
+                        {appointment.doctorId && <button
+                          type="button"
+                          className={styles.confirmRequest}
+                          onClick={() => setActiveChange({ appointmentId: appointment.id, type: 'reschedule' })}
+                        >
+                          Request reschedule
+                        </button>}
+                        <button
+                          type="button"
+                          className={styles.cancelRequest}
+                          onClick={() => setActiveChange({ appointmentId: appointment.id, type: 'cancel' })}
+                        >
+                          Request cancellation
+                        </button>
+                      </div>
+                    )}
+                    {canRequestChange && !pendingChange && isEditingChange && activeChange && (
+                      <AppointmentChangeForm
+                        appointment={appointment}
+                        type={activeChange.type}
+                        onCancel={() => setActiveChange(null)}
+                        onSubmitted={(request) => {
+                          dispatch({ type: 'CHANGE_REQUESTED', id: appointment.id, request });
+                          setActiveChange(null);
+                        }}
+                      />
+                    )}
+                  </article>
+                );
+              })}
       </section>
       <button type="button" className={styles.backButton} onClick={onCancel}>←&nbsp; Back to home</button>
     </div>

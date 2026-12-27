@@ -139,7 +139,10 @@ Neon and start pending; active doctors and administrators can confirm or decline
 workspace. The API validates the allowlisted services, future date range, clinic hours
 (Asia/Manila, Monday–Saturday, 8 AM–6 PM), and service duration. Confirmations are serialized per
 doctor and rejected when they overlap an existing confirmed appointment. Owners can cancel their
-own pending requests. Doctors can mark confirmed visits complete after the scheduled start time;
+own pending requests. For future confirmed visits, owners can request cancellation or choose an
+available new time with the same veterinarian. The original visit remains confirmed until an
+assigned veterinarian or administrator approves the change; requested reschedule slots are checked
+again at approval and are not held while pending. Doctors can mark confirmed visits complete after the scheduled start time;
 the completed status is saved and visible in the owner's appointment history and notifications.
 
 The doctor workspace (`src/features/doctor/DoctorFlow.tsx`) loads appointments, patient profiles,

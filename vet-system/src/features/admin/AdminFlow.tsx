@@ -4,6 +4,7 @@ import {
   approveDoctorApplication,
   getAdminActivity,
   getDoctorApplications,
+  getStaffAppointmentChangeRequests,
   getStaffAppointments,
   getStaffDoctors,
   markAdminActivityItemRead,
@@ -85,10 +86,11 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
 
   const refresh = useCallback(async () => {
     try {
-      const [applicationResult, activity, appointments, doctors] = await Promise.all([
+      const [applicationResult, activity, appointments, appointmentChanges, doctors] = await Promise.all([
         getDoctorApplications(),
         getAdminActivity(),
         getStaffAppointments(),
+        getStaffAppointmentChangeRequests(),
         getStaffDoctors(),
       ]);
       setApplications(applicationResult.applications);
@@ -102,7 +104,7 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
       if (currentEvents.length === 0) setHasMoreActivity(activity.hasMore);
       else if (hasNewEvents) setHasMoreActivity(true);
       setUnreadCount(activity.unreadCount);
-      setPendingAppointments(appointments.appointments.length);
+      setPendingAppointments(appointments.appointments.length + appointmentChanges.requests.length);
       setActiveDoctors(doctors.doctors.length);
       setError(null);
     } catch (loadError) {
@@ -316,7 +318,7 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
             </section>
           </>}
 
-          {view === 'appointments' && <section className={styles.panel}><div className={styles.panelHeading}><div><h2>Appointment requests</h2><p>Confirm or decline requests after reviewing the schedule.</p></div><b className={styles.pill}>{pendingAppointments} pending</b></div><StaffAppointmentQueue role="admin" onChanged={() => void refresh()} /></section>}
+          {view === 'appointments' && <section className={styles.panel}><div className={styles.panelHeading}><div><h2>Appointment requests</h2><p>Review new bookings and owner requests to reschedule or cancel confirmed visits.</p></div><b className={styles.pill}>{pendingAppointments} pending</b></div><StaffAppointmentQueue role="admin" onChanged={() => void refresh()} /></section>}
 
           {view === 'doctors' && <section className={styles.panel}>
             <div className={styles.panelHeading}><div><h2>Doctor applications</h2><p>Approve a doctor only after independently checking their identity and PRC license.</p></div><b className={styles.pill}>{applications.length} pending</b></div>

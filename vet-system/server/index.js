@@ -10,6 +10,7 @@ import { hashPassword, verifyPassword } from './passwords.js';
 import {
   appointmentServices,
   availableAppointmentTimes,
+  canRequestAppointmentChange,
   canCompleteAppointment,
   isValidAppointmentTime,
   isWithinDoctorAvailability,
@@ -289,14 +290,14 @@ function validDateOnly(value) {
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 }
 
-async function doctorIsAvailable(doctorId, scheduledAt, durationMinutes) {
+async function doctorIsAvailable(doctorId, scheduledAt, durationMinutes, database = pool) {
   const date = new Date(scheduledAt);
   const weekdayName = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Manila',
     weekday: 'short',
   }).format(date);
   const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(weekdayName);
-  const result = await pool.query(
+  const result = await database.query(
     `SELECT weekday, is_available, starts_at, ends_at
      FROM doctor_availability WHERE doctor_id = $1 AND weekday = $2`,
     [doctorId, weekday],
@@ -368,7 +369,35 @@ function appointmentDto(row) {
     status: row.status,
     createdAt: row.created_at,
     requestSource: row.request_source ?? 'owner',
+    pendingChangeRequest: row.change_request_id ? {
+      id: row.change_request_id,
+      type: row.change_request_type,
+      requestedScheduledAt: row.change_request_scheduled_at,
+      reason: row.change_request_reason,
+      createdAt: row.change_request_created_at,
+    } : null,
   };
+}
+
+async function insertAppointmentChangeActivity(client, {
+  actorId,
+  appointmentId,
+  recipientOwnerId = null,
+  eventType,
+  title,
+  detail,
+}) {
+  const result = await client.query(
+    `INSERT INTO activity_events (
+       id, actor_id, actor_name, actor_role, recipient_owner_id,
+       event_type, title, detail, entity_type, entity_id
+     )
+     SELECT $1, u.id, u.full_name, u.role, $2, $3, $4, $5, 'appointment', $6
+     FROM users u
+     WHERE u.id = $7`,
+    [randomUUID(), recipientOwnerId, eventType, title, detail, appointmentId, actorId],
+  );
+  if (!result.rowCount) throw new Error('The appointment activity could not be recorded.');
 }
 
 function activityEventDto(row) {
@@ -945,10 +974,22 @@ app.get('/api/owner/appointments', requireOwner, asyncRoute(async (req, res) => 
   const result = await pool.query(
     `SELECT a.id, a.pet_id, a.pet_name, p.species AS pet_species, p.breed AS pet_breed,
             a.service_id, a.doctor_id, a.scheduled_at, a.notes, a.status, a.request_source, a.created_at,
-            d.full_name AS doctor_name
+            d.full_name AS doctor_name,
+            change_request.id AS change_request_id,
+            change_request.request_type AS change_request_type,
+            change_request.requested_scheduled_at AS change_request_scheduled_at,
+            change_request.reason AS change_request_reason,
+            change_request.created_at AS change_request_created_at
      FROM appointments a
      LEFT JOIN pets p ON p.id = a.pet_id
      LEFT JOIN users d ON d.id = a.doctor_id
+     LEFT JOIN LATERAL (
+       SELECT id, request_type, requested_scheduled_at, reason, created_at
+       FROM appointment_change_requests
+       WHERE appointment_id = a.id AND status = 'pending'
+       ORDER BY created_at DESC
+       LIMIT 1
+     ) change_request ON true
      WHERE a.owner_id = $1
      ORDER BY a.scheduled_at DESC
      LIMIT 100`,
@@ -1052,6 +1093,150 @@ app.post('/api/owner/appointments', requireSameOrigin, requireOwner, appointment
     }
     if (error.code === '23505') {
       return res.status(409).json({ error: 'That time was just booked. Refresh the schedule and choose another slot.' });
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
+app.post('/api/owner/appointments/:id/change-requests', requireSameOrigin, requireOwner, appointmentLimiter, asyncRoute(async (req, res) => {
+  const body = req.body ?? {};
+  const requestType = body.type;
+  const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+  if (!['reschedule', 'cancel'].includes(requestType)) {
+    return res.status(400).json({ error: 'Choose a reschedule or cancellation request.' });
+  }
+  if (typeof body.reason !== 'undefined' && typeof body.reason !== 'string') {
+    return res.status(400).json({ error: 'The request note must be text.' });
+  }
+  if (reason.length > 500) {
+    return res.status(400).json({ error: 'The request note must be 500 characters or fewer.' });
+  }
+
+  const client = await pool.connect();
+  let transactionOpen = false;
+  try {
+    await client.query('BEGIN');
+    transactionOpen = true;
+    const appointmentResult = await client.query(
+      `SELECT id, pet_name, service_id, doctor_id, scheduled_at,
+              duration_minutes, status
+       FROM appointments
+       WHERE id = $1 AND owner_id = $2
+       FOR UPDATE`,
+      [req.params.id, req.user.id],
+    );
+    const appointment = appointmentResult.rows[0];
+    if (!appointment) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(404).json({ error: 'That appointment could not be found in your account.' });
+    }
+    if (!canRequestAppointmentChange(appointment.status, appointment.scheduled_at)) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(409).json({ error: 'Only future confirmed appointments can be changed.' });
+    }
+
+    let requestedScheduledAt = null;
+    if (requestType === 'reschedule') {
+      if (!appointment.doctor_id) {
+        await client.query('ROLLBACK');
+        transactionOpen = false;
+        return res.status(409).json({ error: 'This appointment does not have an assigned veterinarian to reschedule with.' });
+      }
+      if (!isValidAppointmentTime(body.scheduledAt, appointment.duration_minutes)) {
+        await client.query('ROLLBACK');
+        transactionOpen = false;
+        return res.status(400).json({ error: 'Choose a future half-hour time within the next 90 days.' });
+      }
+      if (new Date(body.scheduledAt).getTime() === new Date(appointment.scheduled_at).getTime()) {
+        await client.query('ROLLBACK');
+        transactionOpen = false;
+        return res.status(400).json({ error: 'Choose a different appointment time.' });
+      }
+      const serviceResult = await client.query(
+        'SELECT is_enabled FROM clinic_services WHERE service_id = $1',
+        [appointment.service_id],
+      );
+      if (!serviceResult.rows[0]?.is_enabled) {
+        await client.query('ROLLBACK');
+        transactionOpen = false;
+        return res.status(409).json({ error: 'This clinic service is currently unavailable for rescheduling.' });
+      }
+      const availableDoctorId = await findBookableDoctor(
+        client,
+        body.scheduledAt,
+        appointment.duration_minutes,
+        appointment.doctor_id,
+      );
+      if (availableDoctorId !== appointment.doctor_id) {
+        await client.query('ROLLBACK');
+        transactionOpen = false;
+        return res.status(409).json({ error: 'That veterinarian has no open time at the requested slot. Choose another available time.' });
+      }
+      requestedScheduledAt = body.scheduledAt;
+    }
+
+    const pendingResult = await client.query(
+      `SELECT id FROM appointment_change_requests
+       WHERE appointment_id = $1 AND status = 'pending'`,
+      [appointment.id],
+    );
+    if (pendingResult.rowCount) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(409).json({ error: 'A change request for this appointment is already awaiting clinic review.' });
+    }
+
+    const requestId = randomUUID();
+    const savedRequest = await client.query(
+      `INSERT INTO appointment_change_requests (
+         id, appointment_id, request_type, requested_scheduled_at, reason
+       ) VALUES ($1, $2, $3, $4, $5)
+       RETURNING created_at`,
+      [requestId, appointment.id, requestType, requestedScheduledAt, reason],
+    );
+    const requestedTime = requestedScheduledAt
+      ? new Date(requestedScheduledAt).toLocaleString('en-PH', {
+        timeZone: 'Asia/Manila',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })
+      : null;
+    await insertAppointmentChangeActivity(client, {
+      actorId: req.user.id,
+      appointmentId: appointment.id,
+      eventType: requestType === 'cancel' ? 'appointment_cancellation_requested' : 'appointment_reschedule_requested',
+      title: requestType === 'cancel' ? 'Appointment cancellation requested' : 'Appointment reschedule requested',
+      detail: `${appointment.pet_name} · ${appointment.service_id}${requestedTime ? ` · Requested ${requestedTime}` : ''}`,
+    });
+
+    await client.query('COMMIT');
+    transactionOpen = false;
+    return res.status(201).json({
+      request: {
+        id: requestId,
+        type: requestType,
+        status: 'pending',
+        requestedScheduledAt,
+        reason,
+        createdAt: savedRequest.rows[0].created_at,
+      },
+    });
+  } catch (error) {
+    if (transactionOpen) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('Appointment change request rollback failed.', {
+          code: rollbackError.code ?? 'ROLLBACK_FAILED',
+        });
+      }
+    }
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'A change request for this appointment is already awaiting clinic review.' });
     }
     throw error;
   } finally {
@@ -1434,6 +1619,203 @@ app.get('/api/staff/appointments', requireClinicalStaff, asyncRoute(async (req, 
        LIMIT 100`,
     );
   res.json({ appointments: result.rows.map(appointmentDto) });
+}));
+
+app.get('/api/staff/appointment-change-requests', requireClinicalStaff, asyncRoute(async (req, res) => {
+  const result = await pool.query(
+    `SELECT r.id, r.appointment_id, r.request_type, r.requested_scheduled_at,
+            r.reason, r.created_at, a.pet_name, a.service_id, a.scheduled_at AS appointment_scheduled_at,
+            a.status AS appointment_status, a.doctor_id, o.full_name AS owner_name, o.phone AS owner_phone,
+            d.full_name AS doctor_name
+     FROM appointment_change_requests r
+     JOIN appointments a ON a.id = r.appointment_id
+     JOIN users o ON o.id = a.owner_id
+     LEFT JOIN users d ON d.id = a.doctor_id
+     WHERE r.status = 'pending'
+       AND ($1 = 'admin' OR a.doctor_id = $2)
+     ORDER BY r.created_at ASC
+     LIMIT 100`,
+    [req.user.role, req.user.id],
+  );
+  res.json({
+    requests: result.rows.map((row) => ({
+      id: row.id,
+      appointmentId: row.appointment_id,
+      type: row.request_type,
+      requestedScheduledAt: row.requested_scheduled_at,
+      reason: row.reason,
+      createdAt: row.created_at,
+      appointmentScheduledAt: row.appointment_scheduled_at,
+      appointmentStatus: row.appointment_status,
+      petName: row.pet_name,
+      serviceId: row.service_id,
+      serviceName: appointmentServices.get(row.service_id)?.name ?? row.service_id,
+      doctorId: row.doctor_id,
+      doctorName: row.doctor_name,
+      ownerName: row.owner_name,
+      ownerPhone: row.owner_phone,
+    })),
+  });
+}));
+
+app.post('/api/staff/appointment-change-requests/:id/decision', requireSameOrigin, requireClinicalStaff, asyncRoute(async (req, res) => {
+  const decision = req.body?.decision;
+  if (!['approve', 'decline'].includes(decision)) {
+    return res.status(400).json({ error: 'Choose approve or decline for this appointment change request.' });
+  }
+
+  const client = await pool.connect();
+  let transactionOpen = false;
+  try {
+    await client.query('BEGIN');
+    transactionOpen = true;
+    const requestResult = await client.query(
+      `SELECT r.id, r.appointment_id, r.request_type, r.requested_scheduled_at,
+              a.owner_id, a.pet_name, a.service_id, a.doctor_id, a.scheduled_at,
+              a.duration_minutes, a.status AS appointment_status
+       FROM appointment_change_requests r
+       JOIN appointments a ON a.id = r.appointment_id
+       WHERE r.id = $1 AND r.status = 'pending'
+         AND ($2 = 'admin' OR a.doctor_id = $3)
+       FOR UPDATE OF r, a`,
+      [req.params.id, req.user.role, req.user.id],
+    );
+    const changeRequest = requestResult.rows[0];
+    if (!changeRequest) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(404).json({ error: 'That pending appointment change request was not found or is assigned to another veterinarian.' });
+    }
+    if (decision === 'approve') {
+      if (changeRequest.appointment_status !== 'confirmed') {
+        await client.query('ROLLBACK');
+        transactionOpen = false;
+        return res.status(409).json({ error: 'This appointment is no longer confirmed, so its change request cannot be approved.' });
+      }
+      if (!canRequestAppointmentChange(changeRequest.appointment_status, changeRequest.scheduled_at)) {
+        await client.query('ROLLBACK');
+        transactionOpen = false;
+        return res.status(409).json({ error: 'This appointment has already started. Decline the stale change request instead.' });
+      }
+
+      if (changeRequest.request_type === 'cancel') {
+        await client.query(
+          `UPDATE appointments
+           SET status = 'cancelled', updated_by = $2, updated_at = now()
+           WHERE id = $1 AND status = 'confirmed'`,
+          [changeRequest.appointment_id, req.user.id],
+        );
+      } else {
+        const requestedTime = changeRequest.requested_scheduled_at;
+        const requestedTimeIso = new Date(requestedTime).toISOString();
+        if (
+          !isValidAppointmentTime(requestedTimeIso, changeRequest.duration_minutes)
+          || new Date(requestedTime).getTime() === new Date(changeRequest.scheduled_at).getTime()
+        ) {
+          await client.query('ROLLBACK');
+          transactionOpen = false;
+          return res.status(409).json({ error: 'The requested time is no longer valid. Decline this request and ask the owner to choose another slot.' });
+        }
+        const serviceAvailability = await client.query(
+          'SELECT is_enabled FROM clinic_services WHERE service_id = $1',
+          [changeRequest.service_id],
+        );
+        if (!serviceAvailability.rows[0]?.is_enabled) {
+          await client.query('ROLLBACK');
+          transactionOpen = false;
+          return res.status(409).json({ error: 'This clinic service is no longer available for rescheduling.' });
+        }
+        const activeDoctor = await client.query(
+          `SELECT id FROM users
+           WHERE id = $1 AND role = 'doctor' AND status = 'active'`,
+          [changeRequest.doctor_id],
+        );
+        if (!activeDoctor.rowCount) {
+          await client.query('ROLLBACK');
+          transactionOpen = false;
+          return res.status(409).json({ error: 'The assigned veterinarian is no longer active. Decline this request and ask the owner to contact the clinic.' });
+        }
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [changeRequest.doctor_id]);
+        if (!await doctorIsAvailable(
+          changeRequest.doctor_id,
+          requestedTime,
+          changeRequest.duration_minutes,
+          client,
+        )) {
+          await client.query('ROLLBACK');
+          transactionOpen = false;
+          return res.status(409).json({ error: 'The veterinarian is no longer available at the requested time. Decline this request and ask the owner to choose another slot.' });
+        }
+        const conflict = await client.query(
+          `SELECT id FROM appointments
+           WHERE doctor_id = $1 AND status IN ('pending', 'confirmed') AND id <> $2
+             AND scheduled_at < $3::timestamptz + ($4::integer * interval '1 minute')
+             AND scheduled_at + (duration_minutes * interval '1 minute') > $3::timestamptz
+           LIMIT 1`,
+          [
+            changeRequest.doctor_id,
+            changeRequest.appointment_id,
+            requestedTime,
+            changeRequest.duration_minutes,
+          ],
+        );
+        if (conflict.rowCount) {
+          await client.query('ROLLBACK');
+          transactionOpen = false;
+          return res.status(409).json({ error: 'That slot has been booked since the owner requested it. Decline the request so they can choose another time.' });
+        }
+        await client.query(
+          `UPDATE appointments
+           SET scheduled_at = $2, updated_by = $3, updated_at = now()
+           WHERE id = $1 AND status = 'confirmed'`,
+          [changeRequest.appointment_id, requestedTime, req.user.id],
+        );
+      }
+
+      await client.query(
+        `UPDATE appointment_change_requests
+         SET status = 'approved', decided_by = $2, decided_at = now()
+         WHERE id = $1`,
+        [changeRequest.id, req.user.id],
+      );
+    } else {
+      await client.query(
+        `UPDATE appointment_change_requests
+         SET status = 'declined', decided_by = $2, decided_at = now()
+         WHERE id = $1`,
+        [changeRequest.id, req.user.id],
+      );
+      const requestText = changeRequest.request_type === 'cancel' ? 'cancellation' : 'reschedule';
+      await insertAppointmentChangeActivity(client, {
+        actorId: req.user.id,
+        appointmentId: changeRequest.appointment_id,
+        recipientOwnerId: changeRequest.owner_id,
+        eventType: 'appointment_change_declined',
+        title: `Appointment ${requestText} request declined`,
+        detail: `${changeRequest.pet_name} · ${changeRequest.service_id}`,
+      });
+    }
+
+    await client.query('COMMIT');
+    transactionOpen = false;
+    return res.json({ request: { id: changeRequest.id, status: decision === 'approve' ? 'approved' : 'declined' } });
+  } catch (error) {
+    if (transactionOpen) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('Appointment change decision rollback failed.', {
+          code: rollbackError.code ?? 'ROLLBACK_FAILED',
+        });
+      }
+    }
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'That time was just booked. The appointment change was not applied.' });
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
 }));
 
 app.get('/api/staff/doctors', requireClinicalStaff, asyncRoute(async (_req, res) => {

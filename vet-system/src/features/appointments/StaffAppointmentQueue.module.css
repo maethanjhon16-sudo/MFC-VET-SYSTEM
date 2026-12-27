@@ -19,6 +19,11 @@
 .actions button:disabled { cursor: wait; opacity: .6; }
 .decline { color: #845548; }
 .confirm { color: #fff; background: #1f593c !important; border-color: #1f593c !important; }
+.changeRequests { border-top: 1px solid #edf0ec; }
+.changeRequestsHeading { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 18px 24px; background: #fbfcfa; }
+.changeRequestsHeading h3 { margin: 0; color: #2d3e33; font-size: 13px; }
+.changeRequestsHeading p { margin: 4px 0 0; color: #839087; font-size: 10px; }
+.changeRequestsHeading > b { padding: 6px 9px; border-radius: 99px; color: #735a1e; background: #f7f0dc; font-size: 10px; white-space: nowrap; }
 .empty { margin: 0; padding: 32px 20px; color: #859188; font-size: 12px; text-align: center; }
 .error, .success { margin: 14px 18px 0; padding: 11px 13px; border-radius: 8px; font-size: 11px; }
 .error { border: 1px solid #e8c9c4; color: #8d4037; background: #fbefed; }
@@ -26,6 +31,7 @@
 .success button { border: 0; color: inherit; background: transparent; font-size: 16px; }
 @media (max-width: 700px) {
   .header, .request { padding: 16px; }
+  .changeRequestsHeading { padding: 16px; }
   .request { flex-wrap: wrap; }
   .details { flex-basis: calc(100% - 60px); }
   .actions { margin-left: 57px; }

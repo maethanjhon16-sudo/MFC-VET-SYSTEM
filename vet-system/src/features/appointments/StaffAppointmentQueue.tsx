@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useReducer } from 'react';
 import {
+  decideStaffAppointmentChangeRequest,
   decideStaffAppointment,
+  getStaffAppointmentChangeRequests,
   getStaffAppointments,
   getStaffDoctors,
   type Appointment,
+  type StaffAppointmentChangeRequest,
   type BookingDoctor,
 } from '../auth/api';
 import styles from './StaffAppointmentQueue.module.css';
 
 type QueueState = {
   appointments: Appointment[];
+  changeRequests: StaffAppointmentChangeRequest[];
   doctors: BookingDoctor[];
   loading: boolean;
   savingId: string | null;
@@ -18,17 +22,25 @@ type QueueState = {
 };
 
 type QueueAction =
-  | { type: 'LOADED'; appointments: Appointment[]; doctors: BookingDoctor[] }
+  | { type: 'LOADED'; appointments: Appointment[]; changeRequests: StaffAppointmentChangeRequest[]; doctors: BookingDoctor[] }
   | { type: 'LOAD_FAILED'; message: string }
   | { type: 'SAVING'; id: string }
   | { type: 'DECIDED'; id: string; decision: 'confirm' | 'decline' }
+  | { type: 'CHANGE_REQUEST_DECIDED'; id: string; decision: 'approve' | 'decline'; requestType: 'reschedule' | 'cancel' }
   | { type: 'SAVE_FAILED'; message: string }
   | { type: 'CLEAR_MESSAGE' };
 
 function queueReducer(state: QueueState, action: QueueAction): QueueState {
   switch (action.type) {
     case 'LOADED':
-      return { ...state, appointments: action.appointments, doctors: action.doctors, loading: false, error: null };
+      return {
+        ...state,
+        appointments: action.appointments,
+        changeRequests: action.changeRequests,
+        doctors: action.doctors,
+        loading: false,
+        error: null,
+      };
     case 'LOAD_FAILED':
       return { ...state, loading: false, error: action.message };
     case 'SAVING':
@@ -39,6 +51,17 @@ function queueReducer(state: QueueState, action: QueueAction): QueueState {
         appointments: state.appointments.filter((item) => item.id !== action.id),
         savingId: null,
         message: action.decision === 'confirm' ? 'Appointment confirmed and added to the schedule.' : 'Appointment request declined.',
+      };
+    case 'CHANGE_REQUEST_DECIDED':
+      return {
+        ...state,
+        changeRequests: state.changeRequests.filter((request) => request.id !== action.id),
+        savingId: null,
+        message: action.decision === 'decline'
+          ? 'Appointment change request declined.'
+          : action.requestType === 'cancel'
+            ? 'Appointment cancellation approved.'
+            : 'Appointment rescheduled.',
       };
     case 'SAVE_FAILED':
       return { ...state, savingId: null, error: action.message };
@@ -70,6 +93,7 @@ export function StaffAppointmentQueue({
 }) {
   const [state, dispatch] = useReducer(queueReducer, {
     appointments: [],
+    changeRequests: [],
     doctors: [],
     loading: true,
     savingId: null,
@@ -80,11 +104,12 @@ export function StaffAppointmentQueue({
 
   const load = useCallback(async () => {
     try {
-      const [{ appointments }, { doctors }] = await Promise.all([
+      const [{ appointments }, { requests }, { doctors }] = await Promise.all([
         getStaffAppointments(),
+        getStaffAppointmentChangeRequests(),
         isAdmin ? getStaffDoctors() : Promise.resolve({ doctors: [] }),
       ]);
-      dispatch({ type: 'LOADED', appointments, doctors });
+      dispatch({ type: 'LOADED', appointments, changeRequests: requests, doctors });
     } catch (error) {
       dispatch({
         type: 'LOAD_FAILED',
@@ -130,6 +155,27 @@ export function StaffAppointmentQueue({
     }
   };
 
+  const decideChangeRequest = async (
+    request: StaffAppointmentChangeRequest,
+    decision: 'approve' | 'decline',
+  ) => {
+    dispatch({ type: 'SAVING', id: request.id });
+    try {
+      await decideStaffAppointmentChangeRequest(request.id, decision);
+      dispatch({
+        type: 'CHANGE_REQUEST_DECIDED',
+        id: request.id,
+        decision,
+        requestType: request.type,
+      });
+      onChanged?.();
+    } catch (error) {
+      dispatch({
+        type: 'SAVE_FAILED',
+        message: error instanceof Error ? error.message : 'Could not update this appointment change request.',
+      });
+    }
+  };
   return (
     <section className={styles.panel}>
       <header className={styles.header}>
@@ -144,9 +190,10 @@ export function StaffAppointmentQueue({
       {state.message && <p className={styles.success} role="status">{state.message}<button type="button" onClick={() => dispatch({ type: 'CLEAR_MESSAGE' })}>×</button></p>}
       {state.loading
         ? <p className={styles.empty}>Loading appointment requests…</p>
-        : state.appointments.length === 0
-          ? <p className={styles.empty}>No pending online appointment requests.</p>
-          : <div className={styles.list}>
+        : state.appointments.length === 0 && state.changeRequests.length === 0
+          ? <p className={styles.empty}>No pending appointment requests or changes.</p>
+          : <>
+          {state.appointments.length > 0 && <div className={styles.list}>
             {state.appointments.map((appointment) => {
               const doctorId = appointment.doctorId ?? state.doctors[0]?.id ?? '';
               return (
@@ -201,6 +248,62 @@ export function StaffAppointmentQueue({
               );
             })}
           </div>}
+          <section className={styles.changeRequests} aria-label="Appointment change requests">
+            <header className={styles.changeRequestsHeading}>
+              <div>
+                <h3>Changes to confirmed visits</h3>
+                <p>Review owner requests to reschedule or cancel.</p>
+              </div>
+              <b>{state.changeRequests.length} pending</b>
+            </header>
+            {state.changeRequests.length === 0
+              ? <p className={styles.empty}>No pending appointment changes.</p>
+              : <div className={styles.list}>
+                {state.changeRequests.map((request) => {
+                  const appointmentIsUpcoming = new Date(request.appointmentScheduledAt).getTime() > Date.now();
+                  const requestedTimeIsFuture = !request.requestedScheduledAt
+                    || new Date(request.requestedScheduledAt).getTime() > Date.now();
+                  const canApprove = request.appointmentStatus === 'confirmed'
+                    && appointmentIsUpcoming
+                    && requestedTimeIsFuture;
+                  return (
+                    <article className={styles.request} key={request.id}>
+                      <div className={styles.petIcon}>🐾</div>
+                      <div className={styles.details}>
+                        <h3>{request.type === 'cancel' ? 'Cancellation request' : 'Reschedule request'} · {request.petName} · {request.serviceName}</h3>
+                        <p>Current visit: {localDate(request.appointmentScheduledAt)}</p>
+                        {request.requestedScheduledAt && <span>Requested time: {localDate(request.requestedScheduledAt)}</span>}
+                        <span>Owner: {request.ownerName}{request.ownerPhone ? ` · ${request.ownerPhone}` : ''}</span>
+                        {request.reason && <small>Owner note: {request.reason}</small>}
+                        {request.doctorName && <small>Assigned veterinarian: {request.doctorName}</small>}
+                        {!canApprove && <small>{request.appointmentStatus !== 'confirmed'
+                          ? 'This appointment is no longer confirmed; this request can only be declined.'
+                          : 'This request can no longer be approved because the appointment time has passed.'}</small>}
+                      </div>
+                      <div className={styles.actions}>
+                        <button
+                          type="button"
+                          className={styles.decline}
+                          disabled={state.savingId !== null}
+                          onClick={() => void decideChangeRequest(request, 'decline')}
+                        >
+                          Decline
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.confirm}
+                          disabled={state.savingId !== null || !canApprove}
+                          onClick={() => void decideChangeRequest(request, 'approve')}
+                        >
+                          {state.savingId === request.id ? 'Saving…' : request.type === 'cancel' ? 'Approve cancellation' : 'Approve reschedule'}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>}
+          </section>
+          </>}
     </section>
   );
 }
