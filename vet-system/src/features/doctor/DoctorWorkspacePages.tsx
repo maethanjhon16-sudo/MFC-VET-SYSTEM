@@ -1182,7 +1182,7 @@ export function DoctorWorkspacePages({
                 ? order.fulfillmentMethod === 'delivery' ? ['out_for_delivery', 'cancelled'] : ['ready_for_pickup', 'cancelled']
                 : order.status === 'ready_for_pickup' || order.status === 'out_for_delivery' ? ['completed'] : [];
             return <tr key={order.id}>
-              <td><b>#{order.id}</b></td>
+              <td><b>#{order.id}</b>{order.status === 'pending' && <small>Auto-cancels after 48 hours if not confirmed.</small>}</td>
               <td>{order.customerName}<small>{order.contactPhone}</small></td>
               <td className={styles.summaryCell}>{order.items.map((item) => `${item.quantity} × ${item.productName}`).join(', ')}</td>
               <td className={styles.summaryCell}>{order.fulfillmentMethod === 'delivery' ? `Delivery · ${order.deliveryAddress}` : 'Clinic pickup'}</td>
