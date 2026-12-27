@@ -1,11 +1,46 @@
-import { useCallback, useEffect, useReducer } from 'react';
-import { AuthFlow } from './features/auth/AuthFlow';
+import { Component, lazy, Suspense, useCallback, useEffect, useReducer, type ReactNode } from 'react';
 import type { ExitDestination } from './features/auth/types';
 import { getCurrentUser, logout, type AuthUser } from './features/auth/api';
-import { OwnerFlow } from './features/owner/OwnerFlow';
-import { DoctorFlow } from './features/doctor/DoctorFlow';
-import { AdminFlow } from './features/admin/AdminFlow';
 import styles from './App.module.css';
+
+const AuthFlow = lazy(() =>
+  import('./features/auth/AuthFlow').then(({ AuthFlow: flow }) => ({ default: flow })),
+);
+const OwnerFlow = lazy(() =>
+  import('./features/owner/OwnerFlow').then(({ OwnerFlow: flow }) => ({ default: flow })),
+);
+const DoctorFlow = lazy(() =>
+  import('./features/doctor/DoctorFlow').then(({ DoctorFlow: flow }) => ({ default: flow })),
+);
+const AdminFlow = lazy(() =>
+  import('./features/admin/AdminFlow').then(({ AdminFlow: flow }) => ({ default: flow })),
+);
+
+class WorkflowLoadBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('The clinic workflow could not be loaded.', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <main className={styles.placeholder} role="alert">
+          <h1>We couldn’t load this screen.</h1>
+          <p>Check your connection, then retry. Your sign-in session will be checked again.</p>
+          <button type="button" onClick={() => window.location.reload()}>Retry</button>
+        </main>
+      );
+    }
+
+    return this.props.children;
+  }
+}
 
 type AppState = {
   destination: ExitDestination | null;
@@ -115,22 +150,15 @@ export function App() {
     }
   }, []);
 
-  // A reset link takes priority over any existing session: the person is recovering an account.
+  let content: ReactNode;
   if (state.resetToken) {
-    return <AuthFlow initialScreen="reset-password" resetToken={state.resetToken} onExit={enter} notice={state.notice} />;
-  }
-
-  if (state.checkingSession) {
-    return <main className={styles.placeholder} aria-live="polite"><p>Checking your session…</p></main>;
-  }
-
-  if (state.destination === null) {
-    return <AuthFlow onExit={enter} notice={state.notice} />;
-  }
-
-  // Page 2 of the Figma file: Pet Owner — Home, Services & Shop.
-  if (state.destination === 'owner-home' && state.user?.role === 'owner') {
-    return (
+    content = <AuthFlow initialScreen="reset-password" resetToken={state.resetToken} onExit={enter} notice={state.notice} />;
+  } else if (state.checkingSession) {
+    content = <main className={styles.placeholder} aria-live="polite"><p>Checking your session…</p></main>;
+  } else if (state.destination === null) {
+    content = <AuthFlow onExit={enter} notice={state.notice} />;
+  } else if (state.destination === 'owner-home' && state.user?.role === 'owner') {
+    content = (
       <OwnerFlow
         ownerId={state.user.id}
         ownerName={state.user.fullName}
@@ -138,13 +166,27 @@ export function App() {
         onSignOut={signOut}
       />
     );
-  }
-  if (state.destination === 'doctor-dashboard' && state.user?.role === 'doctor') {
-    return <DoctorFlow doctorName={state.user.fullName} onSignOut={signOut} />;
-  }
-  if (state.destination === 'administrator-dashboard' && state.user?.role === 'admin') {
-    return <AdminFlow adminName={state.user.fullName} onSignOut={signOut} />;
+  } else if (state.destination === 'doctor-dashboard' && state.user?.role === 'doctor') {
+    content = <DoctorFlow doctorName={state.user.fullName} onSignOut={signOut} />;
+  } else if (state.destination === 'administrator-dashboard' && state.user?.role === 'admin') {
+    content = <AdminFlow adminName={state.user.fullName} onSignOut={signOut} />;
+  } else {
+    content = <main className={styles.placeholder}><h1>{DESTINATION_LABEL[state.destination]}</h1></main>;
   }
 
-  return <main className={styles.placeholder}><h1>{DESTINATION_LABEL[state.destination]}</h1></main>;
+  const loadingMessage = state.resetToken
+    ? 'Loading password reset…'
+    : state.checkingSession
+      ? 'Checking your session…'
+      : state.destination === null
+        ? 'Loading sign-in…'
+        : 'Opening your workspace…';
+
+  return (
+    <WorkflowLoadBoundary>
+      <Suspense fallback={<main className={styles.placeholder} aria-live="polite"><p>{loadingMessage}</p></main>}>
+        {content}
+      </Suspense>
+    </WorkflowLoadBoundary>
+  );
 }
