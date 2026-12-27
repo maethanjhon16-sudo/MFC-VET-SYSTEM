@@ -474,12 +474,16 @@ BEGIN
     SELECT owner_id, name INTO owner_id_value, pet_name_value FROM pets WHERE id = new_row ->> 'pet_id';
     event_type_value := CASE
       WHEN TG_OP = 'INSERT' THEN 'lab_test_scheduled'
-      WHEN new_row ->> 'status' IN ('ready', 'reviewed') THEN 'lab_result_ready'
+      WHEN new_row ->> 'status' = 'ready'
+        AND old_row ->> 'status' IS DISTINCT FROM 'ready' THEN 'lab_result_ready'
+      WHEN new_row ->> 'status' = 'reviewed'
+        AND old_row ->> 'status' IS DISTINCT FROM 'reviewed' THEN 'lab_result_reviewed'
       ELSE 'lab_result_updated'
     END;
     title_value := CASE event_type_value
       WHEN 'lab_test_scheduled' THEN 'Lab test scheduled'
       WHEN 'lab_result_ready' THEN 'Lab result available'
+      WHEN 'lab_result_reviewed' THEN 'Lab result reviewed'
       ELSE 'Lab test updated'
     END;
     detail_value := COALESCE(pet_name_value, 'Pet') || ' · ' || (new_row ->> 'test_name')

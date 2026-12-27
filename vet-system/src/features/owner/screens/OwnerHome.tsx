@@ -406,12 +406,12 @@ export function OwnerHome({
           <Icon name="ellipse-banner-sm" size={300} />
         </div>
         <div className={s.heroText} style={{ gap: 16, padding: '0 24px 0 56px', height: '100%' }}>
-          <span className={`${s.badge} ${s.badgeLav}`}>Reminder</span>
+          <span className={`${s.badge} ${s.badgeLav}`}>Pet care</span>
           <h2 className={s.heroTitle} style={{ fontSize: 38, lineHeight: '46px' }}>
             Thoughtful care for every member of your family
           </h2>
           <p className={s.heroSub} style={{ fontSize: 15, color: 'var(--color-sagemid)' }}>
-            Create a pet profile to make appointment requests and keep your visits connected.
+            Book visits, manage pet profiles, and keep up with clinic updates in one place.
           </p>
           <div className={s.heroActions}>
             <button type="button" className={`${s.btn} ${s.btnWhite}`} onClick={() => nav.book()}>
