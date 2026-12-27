@@ -61,6 +61,10 @@
 .activityCopy b { display: block; color: #35483a; font-size: 11px; }
 .activityCopy > span { color: #748178; font-size: 10px; line-height: 1.45; }
 .activityCopy small { color: #9aa49c; font-size: 9px; }
+.activityPagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px 16px 18px; color: #829087; font-size: 10px; }
+.activityPagination button { min-height: 36px; padding: 0 14px; border: 1px solid #dfe7df; border-radius: 8px; color: #3d6249; background: #fff; font-size: 10px; font-weight: 750; cursor: pointer; }
+.activityPagination button:hover:not(:disabled) { border-color: #b7cdb8; background: #fbfdf9; }
+.activityPagination button:disabled { opacity: .6; cursor: wait; }
 .activityTriage { display: grid; gap: 14px; padding: 16px 21px; border-bottom: 1px solid #eef1ed; background: #fbfcfa; }
 .activityPriority { display: flex; flex-wrap: wrap; gap: 8px; }
 .activityPriority button { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 12px; border: 1px solid #e0e8df; border-radius: 9px; color: #66776b; background: #fff; font-size: 10px; font-weight: 750; cursor: pointer; }
