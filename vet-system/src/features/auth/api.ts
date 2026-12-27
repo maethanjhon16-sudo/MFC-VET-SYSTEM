@@ -288,7 +288,7 @@ export function markOwnerNotificationRead(id: string) {
   return request<{ markedRead: boolean }>(`/api/owner/notifications/${encodeURIComponent(id)}/read`, {});
 }
 
-export type AppointmentStatus = 'pending' | 'confirmed' | 'declined' | 'cancelled';
+export type AppointmentStatus = 'pending' | 'confirmed' | 'completed' | 'declined' | 'cancelled';
 
 export interface Appointment {
   id: string;
@@ -697,5 +697,12 @@ export function decideStaffAppointment(id: string, decision: 'confirm' | 'declin
   return request<{ appointment: { id: string; status: AppointmentStatus } }>(
     `/api/staff/appointments/${encodeURIComponent(id)}/decision`,
     { decision, doctorId },
+  );
+}
+
+export function completeStaffAppointment(id: string) {
+  return request<{ appointment: { id: string; status: AppointmentStatus } }>(
+    `/api/staff/appointments/${encodeURIComponent(id)}/complete`,
+    {},
   );
 }

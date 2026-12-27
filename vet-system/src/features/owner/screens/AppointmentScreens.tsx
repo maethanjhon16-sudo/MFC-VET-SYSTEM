@@ -503,6 +503,7 @@ function appointmentListReducer(state: AppointmentListState, action: Appointment
 const STATUS_LABEL: Record<Appointment['status'], string> = {
   pending: 'Awaiting confirmation',
   confirmed: 'Confirmed',
+  completed: 'Completed',
   declined: 'Declined',
   cancelled: 'Cancelled',
 };

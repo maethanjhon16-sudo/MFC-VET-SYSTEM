@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   appointmentServices,
   availableAppointmentTimes,
+  canCompleteAppointment,
   isValidAppointmentTime,
   isWithinDoctorAvailability,
 } from './appointmentRules.js';
@@ -28,6 +29,15 @@ test('rejects past, out-of-range, and malformed timestamps', () => {
   assert.equal(isValidAppointmentTime('2026-11-11T01:00:00.000Z', 30, now), false);
   assert.equal(isValidAppointmentTime('2027-02-11T01:00:00.000Z', 30, now), false);
   assert.equal(isValidAppointmentTime('2026-11-14T09:00:00+08:00', 30, now), false);
+});
+
+test('only confirmed appointments can be completed once their scheduled start has passed', () => {
+  assert.equal(canCompleteAppointment('confirmed', '2026-11-11T23:59:59.000Z', now), true);
+  assert.equal(canCompleteAppointment('confirmed', '2026-11-12T00:00:00.000Z', now), true);
+  assert.equal(canCompleteAppointment('confirmed', '2026-11-12T00:00:01.000Z', now), false);
+  assert.equal(canCompleteAppointment('pending', '2026-11-11T00:00:00.000Z', now), false);
+  assert.equal(canCompleteAppointment('completed', '2026-11-11T00:00:00.000Z', now), false);
+  assert.equal(canCompleteAppointment('confirmed', 'not-a-date', now), false);
 });
 
 test('checks selected doctor availability using Manila weekday and hours', () => {

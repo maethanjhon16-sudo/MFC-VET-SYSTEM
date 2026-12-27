@@ -76,7 +76,7 @@ type Appointment = {
   service: string;
   date: string;
   time: string;
-  status: 'Confirmed' | 'Pending' | 'Completed' | 'Declined';
+  status: 'Confirmed' | 'Pending' | 'Completed' | 'Declined' | 'Cancelled';
   reason: string;
 };
 

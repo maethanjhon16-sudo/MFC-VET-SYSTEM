@@ -34,6 +34,11 @@ export function isValidAppointmentTime(value, durationMinutes, now = Date.now())
   return minute % 30 === 0;
 }
 
+export function canCompleteAppointment(status, scheduledAt, now = Date.now()) {
+  const scheduledTime = new Date(scheduledAt).getTime();
+  return status === 'confirmed' && Number.isFinite(scheduledTime) && scheduledTime <= now;
+}
+
 export function isWithinDoctorAvailability(value, durationMinutes, availability) {
   if (!availability) return false;
   if (typeof value !== 'string' || !Number.isInteger(durationMinutes) || durationMinutes < 1) return false;

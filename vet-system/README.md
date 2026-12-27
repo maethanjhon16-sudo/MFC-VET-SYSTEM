@@ -72,12 +72,13 @@ re-export the icon from the **Icon Library** frame (`250:19009`) and update
 
 ## State management
 
-No `useState` anywhere — everything uses `useReducer`:
+Most screen state uses `useReducer`; view-local form drafts use `useState` where appropriate:
 
 | Where | Reducer | Holds |
 | --- | --- | --- |
 | `features/auth/authReducer.ts` | `authReducer` | current screen, reset-link email, doctor submit time |
-| `features/doctor/DoctorFlow.tsx` | `doctorReducer` | demo appointments, requests, patient search and selected records |
+| `features/doctor/DoctorFlow.tsx` | `doctorReducer` | API-loaded appointments, patients, clinical reminders, selected view and search state |
+| `features/doctor/DoctorWorkspacePages.tsx` | `workspaceReducer` | API-loaded clinical records, labs, follow-ups, inbox, clinic settings, inventory and orders |
 | `hooks/useForm.ts` | `formReducer` | every form's field values + boolean toggles |
 | `components/ui/PasswordField.tsx` | `visibilityReducer` | eye toggle (Figma `Visible=No/Yes`) |
 | `App.tsx` | `appReducer` | active role workspace and sign-out |
@@ -138,11 +139,14 @@ Neon and start pending; active doctors and administrators can confirm or decline
 workspace. The API validates the allowlisted services, future date range, clinic hours
 (Asia/Manila, Monday–Saturday, 8 AM–6 PM), and service duration. Confirmations are serialized per
 doctor and rejected when they overlap an existing confirmed appointment. Owners can cancel their
-own pending requests.
+own pending requests. Doctors can mark confirmed visits complete after the scheduled start time;
+the completed status is saved and visible in the owner's appointment history and notifications.
 
-The doctor workspace (`src/features/doctor/DoctorFlow.tsx`) includes the live appointment queue
-and schedule, searchable patient directory, and patient/appointment details. Patient records and
-some dashboard summary data remain demo data in memory; they are not stored in Neon.
+The doctor workspace (`src/features/doctor/DoctorFlow.tsx`) loads appointments, patient profiles,
+clinical records, labs, follow-ups, inbox conversations, clinic services, inventory, orders, doctor
+profile, availability, and preferences through authenticated staff APIs backed by Neon. Dashboard
+totals and reminders are derived from those responses. Search, selected items, filters, and unsaved
+form drafts remain transient in the browser.
 
 `npm run test` runs the focused appointment time-validation tests. `npm run icons` skips icons that
 already exist; use `npm run icons -- --force` to re-download all.
