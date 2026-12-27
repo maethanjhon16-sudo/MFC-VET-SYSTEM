@@ -2374,7 +2374,7 @@ app.get('/api/admin/activity', requireAdministrator, asyncRoute(async (_req, res
       `SELECT id, actor_name, actor_role, event_type, title, detail,
               entity_type, entity_id, created_at, admin_read_at AS read_at
        FROM activity_events
-       ORDER BY created_at DESC
+       ORDER BY (admin_read_at IS NULL) DESC, created_at DESC
        LIMIT 150`,
     ),
     pool.query(

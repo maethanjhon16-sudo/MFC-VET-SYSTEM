@@ -16,6 +16,12 @@ import { AccountRecovery } from './AccountRecovery';
 import styles from './AdminFlow.module.css';
 
 type AdminView = 'overview' | 'appointments' | 'doctors' | 'accounts' | 'activity';
+type ActivityReadFilter = 'all' | 'unread';
+type ActivityRoleFilter = 'all' | ActivityNotification['actorRole'];
+
+function isActivityRoleFilter(value: string): value is ActivityRoleFilter {
+  return value === 'all' || value === 'owner' || value === 'doctor' || value === 'admin' || value === 'system';
+}
 
 const NAV_ITEMS: { id: AdminView; label: string; icon: 'nav-home' | 'nav-calendar' | 'quick-file' | 'bell' | 'lock' }[] = [
   { id: 'overview', label: 'Overview', icon: 'nav-home' },
@@ -45,6 +51,10 @@ function eventIcon(eventType: string): 'quick-calendar' | 'quick-chat' | 'quick-
   return 'quick-file';
 }
 
+function formatEventType(eventType: string): string {
+  return eventType.split('_').map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`).join(' ');
+}
+
 export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignOut: () => void }) {
   const [view, setView] = useState<AdminView>('overview');
   const [applications, setApplications] = useState<DoctorApplication[]>([]);
@@ -52,6 +62,9 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
   const [pendingAppointments, setPendingAppointments] = useState(0);
   const [activeDoctors, setActiveDoctors] = useState(0);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [activityReadFilter, setActivityReadFilter] = useState<ActivityReadFilter>('all');
+  const [activityRoleFilter, setActivityRoleFilter] = useState<ActivityRoleFilter>('all');
+  const [activityTypeFilter, setActivityTypeFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [savingRead, setSavingRead] = useState(false);
@@ -141,8 +154,21 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
     }
   };
 
-  const unreadEvents = useMemo(() => events.filter((event) => !event.readAt), [events]);
-  const recentEvents = events.slice(0, 5);
+  const prioritizedEvents = useMemo(() => [...events].sort((left, right) => (
+    Number(Boolean(left.readAt)) - Number(Boolean(right.readAt))
+    || Date.parse(right.createdAt) - Date.parse(left.createdAt)
+  )), [events]);
+  const activityTypeOptions = useMemo(
+    () => [...new Set(events.map((event) => event.eventType))].sort(),
+    [events],
+  );
+  const visibleActivity = useMemo(() => prioritizedEvents.filter((event) => (
+    (activityReadFilter === 'all' || !event.readAt)
+    && (activityRoleFilter === 'all' || event.actorRole === activityRoleFilter)
+    && (!activityTypeFilter || event.eventType === activityTypeFilter)
+  )), [prioritizedEvents, activityReadFilter, activityRoleFilter, activityTypeFilter]);
+  const hasActivityFilters = activityReadFilter !== 'all' || activityRoleFilter !== 'all' || activityTypeFilter !== '';
+  const recentEvents = prioritizedEvents.slice(0, 5);
   const title = NAV_ITEMS.find((item) => item.id === view)?.label ?? 'Overview';
 
   return (
@@ -268,11 +294,78 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
 
           {view === 'activity' && <section className={styles.panel}>
             <div className={styles.panelHeading}>
-              <div><h2>Clinic activity</h2><p>Purchases, profile changes, appointments, medical updates, inventory, and more.</p></div>
+              <div><h2>Clinic activity</h2><p>Unread updates are prioritized so important activity is easier to find.</p></div>
               <button type="button" className={styles.markReadButton} disabled={savingRead || unreadCount === 0} onClick={() => void markAllRead()}>{savingRead ? 'Saving…' : 'Mark all read'}</button>
             </div>
-            <ActivityList events={events} onRead={(event) => void markRead(event)} saving={savingRead} emptyText="New clinic activity will appear here." />
-            {unreadEvents.length > 0 && <p className={styles.feedFooter}>{unreadEvents.length} unread update{unreadEvents.length === 1 ? '' : 's'} · refreshes every 20 seconds</p>}
+            <div className={styles.activityTriage}>
+              <div className={styles.activityPriority} role="group" aria-label="Activity priority">
+                <button
+                  type="button"
+                  className={activityReadFilter === 'unread' ? styles.activityPriorityActive : ''}
+                  aria-pressed={activityReadFilter === 'unread'}
+                  onClick={() => setActivityReadFilter(activityReadFilter === 'unread' ? 'all' : 'unread')}
+                >
+                  Needs attention <span>{unreadCount}</span>
+                </button>
+                <button
+                  type="button"
+                  className={activityReadFilter === 'all' ? styles.activityPriorityActive : ''}
+                  aria-pressed={activityReadFilter === 'all'}
+                  onClick={() => setActivityReadFilter('all')}
+                >
+                  All activity
+                </button>
+              </div>
+              <div className={styles.activityFilters}>
+                <label>
+                  <span>Role</span>
+                  <select value={activityRoleFilter} onChange={(event) => {
+                    const role = event.currentTarget.value;
+                    if (isActivityRoleFilter(role)) setActivityRoleFilter(role);
+                  }}>
+                    <option value="all">All roles</option>
+                    <option value="owner">Pet owners</option>
+                    <option value="doctor">Veterinarians</option>
+                    <option value="admin">Administrators</option>
+                    <option value="system">Clinic system</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Event type</span>
+                  <select value={activityTypeFilter} onChange={(event) => setActivityTypeFilter(event.target.value)}>
+                    <option value="">All event types</option>
+                    {activityTypeOptions.map((eventType) => (
+                      <option key={eventType} value={eventType}>{formatEventType(eventType)}</option>
+                    ))}
+                  </select>
+                </label>
+                {hasActivityFilters && <button
+                  type="button"
+                  className={styles.clearActivityFilters}
+                  onClick={() => {
+                    setActivityReadFilter('all');
+                    setActivityRoleFilter('all');
+                    setActivityTypeFilter('');
+                  }}
+                >
+                  Clear filters
+                </button>}
+              </div>
+              <p className={styles.activityFilterHint}>
+                {activityReadFilter === 'unread'
+                  ? `Showing unread activity${activityRoleFilter !== 'all' || activityTypeFilter ? ' matching the selected filters' : ''}.`
+                  : 'Unread entries appear before read entries.'}
+              </p>
+            </div>
+            <ActivityList
+              events={visibleActivity}
+              onRead={(event) => void markRead(event)}
+              saving={savingRead}
+              emptyText={hasActivityFilters
+                ? activityReadFilter === 'unread' ? 'No unread activity matches these filters.' : 'No activity matches these filters.'
+                : 'New clinic activity will appear here.'}
+            />
+            {unreadCount > 0 && <p className={styles.feedFooter}>{unreadCount} unread update{unreadCount === 1 ? '' : 's'} · refreshes every 20 seconds</p>}
           </section>}
 
           <p className={styles.securityNote}>Admin activity is private to authorized clinic administrators. Use patient details only for clinic operations.</p>
@@ -311,7 +404,7 @@ function ActivityList({
             <span>{event.detail}</span>
             <small>{event.actorName} · {event.actorRole === 'doctor' ? 'Veterinarian' : event.actorRole === 'owner' ? 'Pet owner' : event.actorRole} · {formatWhen(event.createdAt)}</small>
           </span>
-          {!event.readAt && <span className={styles.unreadDot} aria-label="Unread" />}
+          {!event.readAt && <span className={styles.unreadBadge}>Unread</span>}
           <Icon name="chev-row" size={18} />
         </button>
       ))}
