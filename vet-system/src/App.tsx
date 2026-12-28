@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useReducer, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useReducer, useState, type ReactNode } from 'react';
 import type { ExitDestination } from './features/auth/types';
 import { getCurrentUser, logout, type AuthUser } from './features/auth/api';
 import styles from './App.module.css';
@@ -97,6 +97,29 @@ export function App() {
     checkingSession: true,
     notice: null,
   });
+  const [connectionStatus, setConnectionStatus] = useState<'online' | 'offline' | 'restored'>(
+    () => navigator.onLine ? 'online' : 'offline',
+  );
+
+  useEffect(() => {
+    let restoredTimer: number | undefined;
+    const handleOffline = () => {
+      window.clearTimeout(restoredTimer);
+      setConnectionStatus('offline');
+    };
+    const handleOnline = () => {
+      setConnectionStatus('restored');
+      window.clearTimeout(restoredTimer);
+      restoredTimer = window.setTimeout(() => setConnectionStatus('online'), 5_000);
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.clearTimeout(restoredTimer);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -172,6 +195,17 @@ export function App() {
       <Suspense fallback={<main className={styles.placeholder} aria-live="polite"><p>{loadingMessage}</p></main>}>
         {content}
       </Suspense>
+      {connectionStatus !== 'online' && (
+        <div
+          className={`${styles.networkNotice} ${connectionStatus === 'offline' ? styles.networkOffline : styles.networkRestored}`}
+          role={connectionStatus === 'offline' ? 'alert' : 'status'}
+          aria-live="polite"
+        >
+          {connectionStatus === 'offline'
+            ? 'Connection lost. Reconnect before retrying. If a save was in progress, check whether it completed before submitting again.'
+            : 'Connection restored. Retry loading information, and check whether any in-progress action completed before repeating it.'}
+        </div>
+      )}
     </WorkflowLoadBoundary>
   );
 }

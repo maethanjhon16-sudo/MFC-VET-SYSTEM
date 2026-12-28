@@ -1,3 +1,5 @@
+import { fetchResilient } from './resilientFetch.js';
+
 export type AccountRole = 'owner' | 'doctor' | 'admin';
 
 export interface AuthUser {
@@ -11,27 +13,28 @@ interface ApiErrorBody {
   error?: string;
 }
 
-async function request<T>(path: string, body?: unknown, method = 'POST'): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(path, {
-      method,
-      credentials: 'same-origin',
-      cache: 'no-store',
-      ...(body === undefined
-        ? {}
-        : {
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          }),
-    });
-  } catch {
-    throw new Error('Can’t reach the authentication service. Check that the backend is running.');
+async function request<T>(
+  path: string,
+  body?: unknown,
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'POST',
+): Promise<T> {
+  const init: RequestInit = {
+    method,
+    credentials: 'same-origin',
+    cache: 'no-store',
+  };
+  if (body !== undefined) {
+    init.headers = { 'Content-Type': 'application/json' };
+    init.body = JSON.stringify(body);
   }
+  const response = await fetchResilient(path, init, method);
 
   if (response.status === 204) return undefined as T;
   const contentType = response.headers.get('content-type') ?? '';
   if (!contentType.includes('application/json') && !contentType.includes('+json')) {
+    if (response.status === 408 || response.status >= 500) {
+      throw new Error('The clinic service is temporarily unavailable or timed out. Try again shortly.');
+    }
     throw new Error(
       'This Render URL is serving the frontend but not the API. Deploy the mfc-vet-system-fullstack Web Service and use its URL, not the old Static Site URL.',
     );
