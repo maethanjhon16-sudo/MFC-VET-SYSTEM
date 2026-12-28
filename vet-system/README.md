@@ -139,6 +139,16 @@ separate flow: `npm run db:reset-admin-password -- admin@example.com` with
 are invalidated and no longer have a confirmation endpoint. The `password_reset_tokens` table is
 retained for compatibility with existing databases; the application no longer issues links.
 
+### Unreliable connections
+
+The browser API client times out requests after 10 seconds. Safe `GET` requests retry network
+failures, HTTP 408, and server errors up to two times with increasing short delays; identical
+in-flight reads share one request. Writes are never automatically retried because the server may
+have completed an action even if its response was lost. In that case, check the action's status
+before submitting it again. The app shows an offline banner when the browser reports a lost
+connection and a brief recovery notice when it returns. Background refreshes pause while the
+browser tab is hidden.
+
 ## Pet owner and doctor workspaces (desktop)
 
 Home, Services, Service Details, Shop, Product Details, Schedule, appointment booking, and

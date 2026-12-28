@@ -10,3 +10,22 @@
 .placeholder h1 { margin: 0; font-size: 34px; font-weight: 800; }
 .placeholder p { margin: 0; color: var(--color-mute); }
 .placeholder button { margin-top: 8px; padding: 12px 20px; border: 1px solid var(--color-line); border-radius: 14px; background: var(--color-white); color: var(--color-forest); font-weight: 800; }
+.networkNotice {
+  position: fixed;
+  z-index: 10000;
+  top: 14px;
+  left: 50%;
+  width: min(680px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 12px 16px;
+  transform: translateX(-50%);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgb(26 39 30 / 18%);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+  text-align: center;
+}
+.networkOffline { border-color: #e7c9c5; color: #80342e; background: #fff4f2; }
+.networkRestored { border-color: #cfe4d2; color: #2d6541; background: #eff8ef; }
