@@ -340,7 +340,7 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
               ))}</div>}
           </section>}
 
-          {view === 'accounts' && <AccountRecovery onIssued={() => void refresh()} />}
+          {view === 'accounts' && <AccountRecovery onUpdated={() => void refresh()} />}
 
           {view === 'activity' && <section className={styles.panel}>
             <div className={styles.panelHeading}>

@@ -11,7 +11,7 @@ import type { ScreenProps } from '../types';
 import styles from './Form.module.css';
 
 interface ForgotPasswordProps extends Pick<ScreenProps, 'go'> {
-  onRequested: (email: string) => void;
+  onRequested: () => void;
 }
 
 export function ForgotPassword({ go, onRequested }: ForgotPasswordProps) {
@@ -25,7 +25,7 @@ export function ForgotPassword({ go, onRequested }: ForgotPasswordProps) {
       const email = values.email.trim();
       await requestPasswordReset(email);
       request.clear();
-      onRequested(email);
+      onRequested();
     } catch (error) {
       request.fail(error);
     }
@@ -35,7 +35,7 @@ export function ForgotPassword({ go, onRequested }: ForgotPasswordProps) {
     <form className={styles.form} onSubmit={handleSubmit}>
       <Badge tone="sage">Account recovery</Badge>
       <AuthTitle>Reset your password</AuthTitle>
-      <AuthSubtitle>Enter the email you registered with. We’ll email you a secure one-time link to choose a new password.</AuthSubtitle>
+      <AuthSubtitle>Enter the email you registered with. Your request will be sent to a clinic administrator for review.</AuthSubtitle>
 
       <TextField
         label="Email address"
@@ -50,7 +50,7 @@ export function ForgotPassword({ go, onRequested }: ForgotPasswordProps) {
       />
 
       {request.error && <p className={styles.errorNotice} role="alert">{request.error}</p>}
-      <Button type="submit" disabled={request.pending}>{request.pending ? 'Sending…' : 'Request Password Reset'}</Button>
+      <Button type="submit" disabled={request.pending}>{request.pending ? 'Submitting…' : 'Request Password Reset'}</Button>
       <FooterPrompt prompt="Remembered it?" actionLabel="Back to login" onAction={() => go('owner-login')} />
     </form>
   );

@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react';
-import { getAdminUsers, issuePasswordResetLink, type ManagedAccount } from '../auth/api';
+import {
+  decidePasswordResetRequest,
+  getPasswordResetRequests,
+  type PasswordResetRequest,
+} from '../auth/api';
 import adminStyles from './AdminFlow.module.css';
 import styles from './AccountRecovery.module.css';
-
-interface IssuedLink {
-  userId: string;
-  fullName: string;
-  url: string;
-  expiresAt: string;
-}
 
 function formatWhen(value: string): string {
   return new Date(value).toLocaleString('en-PH', {
@@ -22,72 +19,43 @@ function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase();
 }
 
-/**
- * Lets an administrator recover a pet owner's or doctor's account: verify the person, create a
- * one-time reset link, and hand it to them. Administrator passwords are reset with the CLI script.
- */
-export function AccountRecovery({ onIssued }: { onIssued?: () => void }) {
-  const [search, setSearch] = useState('');
-  const [accounts, setAccounts] = useState<ManagedAccount[]>([]);
+export function AccountRecovery({ onUpdated }: { onUpdated?: () => void }) {
+  const [requests, setRequests] = useState<PasswordResetRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [issued, setIssued] = useState<IssuedLink | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    setIssued(null);
     let active = true;
     setLoading(true);
-    const timer = window.setTimeout(() => {
-      getAdminUsers(search.trim())
-        .then((result) => {
-          if (!active) return;
-          setAccounts(result.users);
-          setError(null);
-        })
-        .catch((loadError: unknown) => {
-          if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load accounts.');
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
-    }, 300);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [search, reloadKey]);
-
-  const issue = async (account: ManagedAccount) => {
-    setBusyId(account.id);
-    setError(null);
-    setCopied(false);
-    try {
-      const result = await issuePasswordResetLink(account.id);
-      setIssued({
-        userId: account.id,
-        fullName: result.user.fullName,
-        url: `${window.location.origin}/#reset-password=${result.token}`,
-        expiresAt: result.expiresAt,
+    getPasswordResetRequests()
+      .then(({ requests: loadedRequests }) => {
+        if (!active) return;
+        setRequests(loadedRequests);
+        setLoadError(null);
+      })
+      .catch((loadError: unknown) => {
+        if (active) setLoadError(loadError instanceof Error ? loadError.message : 'Could not load reset requests.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
+    return () => { active = false; };
+  }, [reloadKey]);
+
+  const decide = async (request: PasswordResetRequest, decision: 'approve' | 'decline') => {
+    setBusyId(request.id);
+    setError(null);
+    try {
+      await decidePasswordResetRequest(request.id, decision);
       setReloadKey((key) => key + 1);
-      onIssued?.();
-    } catch (issueError) {
-      setError(issueError instanceof Error ? issueError.message : 'Could not create a reset link.');
+      onUpdated?.();
+    } catch (decisionError) {
+      setError(decisionError instanceof Error ? decisionError.message : 'Could not update the reset request.');
     } finally {
       setBusyId(null);
-    }
-  };
-
-  const copy = async () => {
-    if (!issued) return;
-    try {
-      await navigator.clipboard.writeText(issued.url);
-      setCopied(true);
-    } catch {
-      setError('Could not copy automatically. Select the link and copy it manually.');
     }
   };
 
@@ -96,66 +64,65 @@ export function AccountRecovery({ onIssued }: { onIssued?: () => void }) {
       <div className={adminStyles.panelHeading}>
         <div>
           <h2>Account recovery</h2>
-          <p>Create a one-time password reset link for a pet owner or veterinarian who is locked out. Confirm who they are first.</p>
+          <p>Review password reset requests. Confirm the person’s identity before approving one.</p>
         </div>
       </div>
 
       {error && <div className={adminStyles.error} role="alert">{error}</div>}
+      {loadError && <div className={adminStyles.error} role="alert">{loadError}</div>}
 
-      {issued && (
-        <div className={styles.issued} role="status">
-          <b>Reset link for {issued.fullName}</b>
-          <p>
-            Give this link only to {issued.fullName}, through a channel you trust (in person, by phone, or a verified message).
-            It works once, expires {formatWhen(issued.expiresAt)}, and replaces any earlier link. It won’t be shown again.
-          </p>
-          <div className={styles.linkRow}>
-            <input type="text" readOnly value={issued.url} aria-label="Password reset link" onFocus={(event) => event.currentTarget.select()} />
-            <button type="button" onClick={() => void copy()}>{copied ? 'Copied ✓' : 'Copy link'}</button>
-          </div>
-          <button type="button" className={styles.dismiss} onClick={() => setIssued(null)}>Done — hide link</button>
-        </div>
-      )}
-
-      <div className={styles.searchRow}>
-        <input
-          type="search"
-          value={search}
-          maxLength={100}
-          placeholder="Search by name or email"
-          aria-label="Search accounts"
-          onChange={(event) => setSearch(event.target.value)}
-        />
-      </div>
-
-      {loading && accounts.length === 0
-        ? <p className={adminStyles.empty} role="status">Loading accounts…</p>
-        : accounts.length === 0
-          ? <p className={adminStyles.empty}>No active pet owner or doctor accounts match.</p>
+      {loading && requests.length === 0
+        ? <p className={adminStyles.empty} role="status">Loading reset requests…</p>
+        : loadError && requests.length === 0
+          ? null
+        : requests.length === 0
+          ? <p className={adminStyles.empty}>There are no pending or approved reset requests.</p>
           : <div className={adminStyles.applicationList}>
-            {accounts.map((account) => (
-              <article className={adminStyles.application} key={account.id}>
-                <div className={adminStyles.doctorMark}>{initials(account.fullName)}</div>
+            {requests.map((request) => (
+              <article className={adminStyles.application} key={request.id}>
+                <div className={adminStyles.doctorMark}>{initials(request.user.fullName)}</div>
                 <div className={adminStyles.details}>
-                  <h3>{account.fullName}</h3>
-                  <p>{account.role === 'doctor' ? 'Veterinarian' : 'Pet owner'}</p>
-                  <div><span>{account.email}</span></div>
-                  {account.resetRequestedAt && (
-                    <small className={styles.requested}>Asked for a reset {formatWhen(account.resetRequestedAt)}</small>
+                  <h3>{request.user.fullName}</h3>
+                  <p>{request.user.role === 'doctor' ? 'Veterinarian' : 'Pet owner'} · {request.user.email}</p>
+                  <small className={styles.requested}>
+                    {request.status === 'pending'
+                      ? `Requested ${formatWhen(request.requestedAt)}`
+                      : `Approved ${request.decidedAt ? formatWhen(request.decidedAt) : ''}`}
+                  </small>
+                  {request.status === 'approved' && (
+                    <div className={styles.approved}>
+                      <strong>Approved — set the password manually</strong>
+                      <p>From a trusted checkout connected to the clinic database, use the command below. Set the password through the secure prompt in the README, then give it to the verified account holder out of band.</p>
+                      <code>npm run db:reset-user-password -- {request.user.email}</code>
+                    </div>
                   )}
                 </div>
-                <button
-                  type="button"
-                  className={adminStyles.approveButton}
-                  disabled={busyId !== null}
-                  onClick={() => void issue(account)}
-                >
-                  {busyId === account.id ? 'Creating…' : 'Create reset link'}
-                </button>
+                {request.status === 'pending' && (
+                  <div className={styles.actions}>
+                    <button
+                      type="button"
+                      className={adminStyles.approveButton}
+                      disabled={busyId !== null}
+                      onClick={() => void decide(request, 'approve')}
+                    >
+                      {busyId === request.id ? 'Saving…' : 'Approve'}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.declineButton}
+                      disabled={busyId !== null}
+                      onClick={() => void decide(request, 'decline')}
+                    >
+                      Decline
+                    </button>
+                  </div>
+                )}
               </article>
             ))}
           </div>}
-      <p className={styles.footnote}>Administrator passwords can’t be reset here; use <code>npm run db:reset-admin-password</code> on the server.</p>
+      <p className={styles.footnote}>
+        The CLI only proceeds for an approved request, hashes the password, signs out the account’s sessions, and completes the request. Administrator accounts use <code>npm run db:reset-admin-password</code>.
+      </p>
     </section>
   );
 }

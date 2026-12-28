@@ -47,9 +47,6 @@ type AppState = {
   user: AuthUser | null;
   checkingSession: boolean;
   notice: string | null;
-  /** One-time password reset token from the URL fragment; cleared once the person signs in. */
-  resetToken: string | null;
-  verificationToken: string | null;
 };
 type AppAction =
   | { type: 'SESSION_READY'; destination: ExitDestination | null; user: AuthUser | null }
@@ -77,8 +74,6 @@ function appReducer(state: AppState, action: AppAction): AppState {
         user: action.user,
         checkingSession: false,
         notice: null,
-        resetToken: null,
-        verificationToken: null,
       };
     case 'UPDATE_USER_NAME':
       return state.user ? { ...state, user: { ...state.user, fullName: action.fullName } } : state;
@@ -87,16 +82,6 @@ function appReducer(state: AppState, action: AppAction): AppState {
     default:
       return state;
   }
-}
-
-/** Reset links look like /#reset-password=<token>. A fragment is never sent to the server or in Referer. */
-function readResetToken(): string | null {
-  const match = /^#reset-password=([A-Za-z0-9_-]{43})$/.exec(window.location.hash);
-  return match?.[1] ?? null;
-}
-function readVerificationToken(): string | null {
-  const match = /^#verify-email=([A-Za-z0-9_-]{43})$/.exec(window.location.hash);
-  return match?.[1] ?? null;
 }
 
 const DESTINATION_LABEL: Record<ExitDestination, string> = {
@@ -111,19 +96,7 @@ export function App() {
     user: null,
     checkingSession: true,
     notice: null,
-    resetToken: readResetToken(),
-    verificationToken: readVerificationToken(),
   });
-
-  // Tokens live in memory only; remove them from the address bar and history.
-  useEffect(() => {
-    if (
-      window.location.hash.startsWith('#reset-password=')
-      || window.location.hash.startsWith('#verify-email=')
-    ) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    }
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -167,11 +140,7 @@ export function App() {
   }, []);
 
   let content: ReactNode;
-  if (state.verificationToken) {
-    content = <AuthFlow initialScreen="verify-email" verificationToken={state.verificationToken} onExit={enter} notice={state.notice} />;
-  } else if (state.resetToken) {
-    content = <AuthFlow initialScreen="reset-password" resetToken={state.resetToken} onExit={enter} notice={state.notice} />;
-  } else if (state.checkingSession) {
+  if (state.checkingSession) {
     content = <main className={styles.placeholder} aria-live="polite"><p>Checking your session…</p></main>;
   } else if (state.destination === null) {
     content = <AuthFlow onExit={enter} notice={state.notice} />;
@@ -192,15 +161,11 @@ export function App() {
     content = <main className={styles.placeholder}><h1>{DESTINATION_LABEL[state.destination]}</h1></main>;
   }
 
-  const loadingMessage = state.resetToken
-    ? 'Loading password reset…'
-    : state.verificationToken
-      ? 'Loading email verification…'
-    : state.checkingSession
-      ? 'Checking your session…'
-      : state.destination === null
-        ? 'Loading sign-in…'
-        : 'Opening your workspace…';
+  const loadingMessage = state.checkingSession
+    ? 'Checking your session…'
+    : state.destination === null
+      ? 'Loading sign-in…'
+      : 'Opening your workspace…';
 
   return (
     <WorkflowLoadBoundary>

@@ -48,7 +48,7 @@ export function DoctorPendingApproval({ go, exit, submittedAt }: DoctorPendingAp
           <span className={styles.dot}>3</span>
           <span className={styles.text}>
             <span className={styles.stepTitle}>Account activated</span>
-            <span className={styles.stepNote}>You will be notified by email</span>
+            <span className={styles.stepNote}>Sign in again after the administrator approves your application</span>
           </span>
         </li>
       </ol>

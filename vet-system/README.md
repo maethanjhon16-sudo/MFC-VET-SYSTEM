@@ -40,18 +40,8 @@ copy it to `.env`, replace the placeholder with your Neon pooled connection stri
 `npm run dev`. The Vite dev server proxies `/api` to the local Node server. Do not commit
 `.env`.
 
-Email verification and password recovery use Resend. Set these Render environment variables:
-
-- `RESEND_API_KEY`: the Resend API key. Keep it secret in Render, never in frontend code.
-- `EMAIL_FROM`: a sender address on a domain verified in Resend, for example `MFC PET LIFE <noreply@example.com>`.
-- `APP_PUBLIC_URL`: the public HTTPS origin of the Render service, such as `https://mfc-vet-system-fullstack.onrender.com`.
-
-Verification links expire after 24 hours. Password-reset links expire after 60 minutes and remain
-single-use. Raw tokens are not stored: only SHA-256 hashes are saved in Neon. Requests are rate
-limited and return generic responses to avoid revealing account existence. Existing accounts are
-preserved during schema migration; newly registered owners and doctors must verify their email
-before signing in. If Resend is not configured, account creation still succeeds locally but email
-delivery fails safely and the verification/resend endpoint should be used after configuration.
+No email service is required. Owners can sign up and sign in immediately. Doctor accounts remain
+pending until an administrator approves them; doctors must then sign in again.
 
 Create the first administrator locally with `DATABASE_URL` and `ADMIN_BOOTSTRAP_PASSWORD`
 set in the process environment, then run:
@@ -89,7 +79,7 @@ Most screen state uses `useReducer`; view-local form drafts use `useState` where
 
 | Where | Reducer | Holds |
 | --- | --- | --- |
-| `features/auth/authReducer.ts` | `authReducer` | current screen, reset-link email, doctor submit time |
+| `features/auth/authReducer.ts` | `authReducer` | current screen, doctor submit time |
 | `features/doctor/DoctorFlow.tsx` | `doctorReducer` | API-loaded appointments, patients, clinical reminders, selected view and search state |
 | `features/doctor/DoctorWorkspacePages.tsx` | `workspaceReducer` | API-loaded clinical records, labs, follow-ups, inbox, clinic settings, inventory and orders |
 | `hooks/useForm.ts` | `formReducer` | every form's field values + boolean toggles |
@@ -105,40 +95,49 @@ Most screen state uses `useReducer`; view-local form drafts use `useState` where
 | Owner Sign-up | `screens/OwnerSignUp.tsx` (includes Province / City / Barangay) |
 | Doctor Sign-up | `screens/DoctorSignUp.tsx` |
 | Forgot Password | `screens/ForgotPassword.tsx` |
-| Choose a new password / Password updated (opened from an admin-issued link) | `screens/ResetPassword.tsx`, `screens/PasswordUpdated.tsx` |
-| Registration Confirmation / Reset Link Sent / Doctor Pending Approval | `screens/*.tsx` on `StatusScreen` |
+| Forgot Password / Request Received / Doctor Pending Approval | `screens/*.tsx` on `StatusScreen` |
 
 The hero panel is identical on all 10 frames, so it is one component (`HeroPanel.tsx`).
 
 ## Authentication and account data
 
 Email/password registration and login are handled by the Node API and Neon, with scrypt
-password hashes and server-side sessions in HttpOnly, SameSite cookies. Doctor sign-ups
-remain pending until an administrator approves them. Admin accounts cannot self-register.
+password hashes and server-side sessions in HttpOnly, SameSite cookies. Owner registration
+creates a session immediately. Doctor sign-ups remain pending until an administrator approves
+them. Admin accounts cannot self-register. Email verification and Resend have been removed;
+legacy verification columns/tables from earlier deployments are left unused rather than dropped.
 
 ### Password recovery
 
-There is no email provider yet, so recovery is administrator-assisted and uses expiring,
-single-use links:
+Password recovery is reviewed by an administrator and completed locally with the CLI:
 
-1. On **Forgot password**, the person enters their email. The API always replies "request
-   received" (so it can't be used to discover which emails have accounts) and, for an active
-   owner or doctor, adds a "Password reset requested" item to the administrators' activity feed.
-2. An administrator opens **Account recovery**, finds the person, confirms who they are
-   (phone, in person, etc.), and clicks **Create reset link**. The link is shown once, works
-   once, expires after 60 minutes, and replaces any earlier link for that account. Only
-   the SHA-256 hash of the token is stored.
-3. The person opens the link (`/#reset-password=<token>`; the token is in the URL fragment, so
-   it isn't sent to the server or in Referer headers, and the app removes it from the address
-   bar), picks a new password, and all of their other sessions are signed out.
+1. The account holder submits **Forgot password**. The API gives a generic response and, if the
+   active owner/doctor account exists, creates a request and an administrator activity notification.
+2. In **Account recovery**, an administrator verifies the person's identity out of band and
+   approves or declines the request. Approved requests remain visible until the CLI completes them.
+3. From a trusted local project checkout connected to the clinic database, use PowerShell to
+   enter the new password without echoing it or putting it in shell history:
 
-Administrator accounts can't be recovered this way; use `npm run db:reset-admin-password`.
-Endpoints: `POST /api/auth/password-reset`, `POST /api/auth/password-reset/confirm`,
-`GET /api/admin/users`, `POST /api/admin/users/:id/password-reset`. The `password_reset_tokens`
-table is created automatically on startup. When an email provider is added later, the same token
-flow can be reused: have `POST /api/auth/password-reset` email the link instead of notifying admins.
-Do not use the prototype to collect real clinical or personal data before adding email
-verification, privacy/consent policies, backups, and operational monitoring.
+   ```powershell
+   $secure = Read-Host "New password" -AsSecureString
+   $env:USER_RESET_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
+   npm run db:reset-user-password -- user@example.com
+   Remove-Item Env:USER_RESET_PASSWORD
+   Remove-Variable secure
+   ```
+
+   Set `DATABASE_URL` in the local `.env` file to the clinic's Neon connection string first.
+   The command requires an approved request, accepts passwords from 12 to 128 bytes, stores only
+   the scrypt hash, revokes all of that user's sessions, and marks the request completed. Give the
+   new password only to the verified account holder through a trusted channel, and ask them to
+   change it after signing in. Never put the password in the command arguments, a committed file,
+   or frontend environment variables. Do not commit `.env`.
+
+Declining closes the request without changing the account. Administrator passwords remain a
+separate flow: `npm run db:reset-admin-password -- admin@example.com` with
+`ADMIN_BOOTSTRAP_PASSWORD` set securely in the process environment. Legacy emailed reset tokens
+are invalidated and no longer have a confirmation endpoint. The `password_reset_tokens` table is
+retained for compatibility with existing databases; the application no longer issues links.
 
 ## Pet owner and doctor workspaces (desktop)
 

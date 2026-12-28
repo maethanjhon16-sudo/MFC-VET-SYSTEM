@@ -14,7 +14,7 @@ import { AuthTitle } from '../AuthText';
 import type { ScreenProps } from '../types';
 import styles from './Form.module.css';
 
-export function OwnerSignUp({ go }: Pick<ScreenProps, 'go'>) {
+export function OwnerSignUp({ go, exit }: ScreenProps) {
   const request = useRequestState();
   const { values, setField, toggleField } = useForm({
     fullName: '',
@@ -36,7 +36,7 @@ export function OwnerSignUp({ go }: Pick<ScreenProps, 'go'>) {
     }
     request.start();
     try {
-      await register({
+      const result = await register({
         role: 'owner',
         fullName: values.fullName,
         email: values.email,
@@ -47,7 +47,8 @@ export function OwnerSignUp({ go }: Pick<ScreenProps, 'go'>) {
         password: values.password,
         acceptedTerms: values.acceptedTerms,
       });
-      go('registration-confirmation');
+      if (!('user' in result)) throw new Error('The owner account was created but could not be signed in.');
+      exit('owner-home', result.user);
     } catch (error) {
       request.fail(error);
     }
