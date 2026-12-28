@@ -1,18 +1,13 @@
 import { StatusScreen } from './StatusScreen';
 import type { ScreenProps } from '../types';
 
-interface ResetLinkSentProps extends Pick<ScreenProps, 'go'> {
-  email: string;
-}
-
-export function ResetLinkSent({ go, email }: ResetLinkSentProps) {
-  const target = email || 'that email address';
+export function ResetLinkSent({ go }: Pick<ScreenProps, 'go'>) {
   return (
     <StatusScreen
       icon="mail-lg"
       tone="lav"
       title="Request received"
-      description={`If ${target} belongs to an account, we’ll email a secure reset link. The link works once and expires after 60 minutes.`}
+      description="If the account is eligible, the clinic administrator has been notified. They will review the request and contact you with next steps."
       actions={[
         { label: 'Back to Owner Login', variant: 'primary', onClick: () => go('owner-login') },
         { label: 'Doctor Login', variant: 'secondary', onClick: () => go('doctor-login') },

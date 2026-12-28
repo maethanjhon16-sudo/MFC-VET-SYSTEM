@@ -9,11 +9,7 @@ export type AuthScreen =
   | 'owner-signup'
   | 'doctor-signup'
   | 'forgot-password'
-  | 'registration-confirmation'
   | 'reset-link-sent'
-  | 'reset-password'
-  | 'verify-email'
-  | 'password-updated'
   | 'doctor-pending-approval';
 
 /** Screens that live outside the Authentication frame (built in later passes). */

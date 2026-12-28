@@ -6,11 +6,7 @@ import { DoctorSignUp } from './screens/DoctorSignUp';
 import { ForgotPassword } from './screens/ForgotPassword';
 import { LoginScreen } from './screens/LoginScreen';
 import { OwnerSignUp } from './screens/OwnerSignUp';
-import { PasswordUpdated } from './screens/PasswordUpdated';
-import { RegistrationConfirmation } from './screens/RegistrationConfirmation';
 import { ResetLinkSent } from './screens/ResetLinkSent';
-import { ResetPassword } from './screens/ResetPassword';
-import { VerifyEmail } from './screens/VerifyEmail';
 import { RoleSelection } from './screens/RoleSelection';
 import type { AuthUser } from './api';
 import type { AuthScreen, ExitDestination } from './types';
@@ -20,19 +16,9 @@ interface AuthFlowProps {
   /** Called when the user leaves Authentication (e.g. after logging in). */
   onExit: (destination: ExitDestination, user?: AuthUser) => void;
   notice?: string | null;
-  /** One-time token from an administrator-issued reset link. */
-  resetToken?: string | null;
-  /** One-time token from an email verification link. */
-  verificationToken?: string | null;
 }
 
-export function AuthFlow({
-  initialScreen = 'role-selection',
-  onExit,
-  notice,
-  resetToken = null,
-  verificationToken = null,
-}: AuthFlowProps) {
+export function AuthFlow({ initialScreen = 'role-selection', onExit, notice }: AuthFlowProps) {
   const [state, dispatch] = useReducer(authReducer, initialScreen, createInitialState);
 
   const go = useCallback((to: AuthScreen) => dispatch({ type: 'NAVIGATE', to }), []);
@@ -51,7 +37,7 @@ export function AuthFlow({
           case 'admin-login':
             return <LoginScreen variant="admin" {...nav} />;
           case 'owner-signup':
-            return <OwnerSignUp go={go} />;
+            return <OwnerSignUp {...nav} />;
           case 'doctor-signup':
             return (
               <DoctorSignUp
@@ -60,21 +46,9 @@ export function AuthFlow({
               />
             );
           case 'forgot-password':
-            return <ForgotPassword go={go} onRequested={(email) => dispatch({ type: 'RESET_LINK_REQUESTED', email })} />;
-          case 'registration-confirmation':
-            return <RegistrationConfirmation {...nav} />;
+            return <ForgotPassword go={go} onRequested={() => dispatch({ type: 'RESET_REQUESTED' })} />;
           case 'reset-link-sent':
-            return <ResetLinkSent go={go} email={state.resetEmail} />;
-          case 'reset-password':
-            return resetToken
-              ? <ResetPassword go={go} token={resetToken} onUpdated={(role) => dispatch({ type: 'PASSWORD_UPDATED', role })} />
-              : <ForgotPassword go={go} onRequested={(email) => dispatch({ type: 'RESET_LINK_REQUESTED', email })} />;
-          case 'verify-email':
-            return verificationToken
-              ? <VerifyEmail go={go} token={verificationToken} />
-              : <ForgotPassword go={go} onRequested={(email) => dispatch({ type: 'RESET_LINK_REQUESTED', email })} />;
-          case 'password-updated':
-            return <PasswordUpdated go={go} role={state.resetRole} />;
+            return <ResetLinkSent go={go} />;
           case 'doctor-pending-approval':
             return <DoctorPendingApproval {...nav} submittedAt={state.doctorSubmittedAt} />;
         }

@@ -5,7 +5,6 @@ export interface AuthUser {
   fullName: string;
   email: string;
   role: AccountRole;
-  emailVerified: boolean;
 }
 
 interface ApiErrorBody {
@@ -74,11 +73,7 @@ export function register(input: {
   prcLicense?: string;
   specialization?: string;
 }) {
-  return request<{
-    user?: AuthUser;
-    pendingApproval?: boolean;
-    emailVerificationRequired?: boolean;
-  }>('/api/auth/register', input);
+  return request<{ user: AuthUser } | { pendingApproval: true }>('/api/auth/register', input);
 }
 
 export interface OwnerProfile {
@@ -113,39 +108,27 @@ export function requestPasswordReset(email: string) {
   return request<{ requested: boolean }>('/api/auth/password-reset', { email });
 }
 
-export function requestEmailVerification(email: string) {
-  return request<{ requested: boolean }>('/api/auth/email-verification/request', { email });
-}
-
-export function confirmEmailVerification(token: string) {
-  return request<{ verified: boolean; role: AccountRole }>('/api/auth/email-verification/confirm', { token });
-}
-
-export function confirmPasswordReset(input: { token: string; password: string }) {
-  return request<{ role: 'owner' | 'doctor' }>('/api/auth/password-reset/confirm', input);
-}
-
-export interface ManagedAccount {
+export interface PasswordResetRequest {
   id: string;
-  fullName: string;
-  email: string;
-  role: 'owner' | 'doctor';
-  /** Set when the person asked for a reset and no link has been issued since. */
-  resetRequestedAt: string | null;
+  status: 'pending' | 'approved';
+  requestedAt: string;
+  decidedAt: string | null;
+  user: {
+    id: string;
+    fullName: string;
+    email: string;
+    role: 'owner' | 'doctor';
+  };
 }
 
-export function getAdminUsers(search: string) {
-  return request<{ users: ManagedAccount[] }>(
-    `/api/admin/users?q=${encodeURIComponent(search)}`,
-    undefined,
-    'GET',
-  );
+export function getPasswordResetRequests() {
+  return request<{ requests: PasswordResetRequest[] }>('/api/admin/password-reset-requests', undefined, 'GET');
 }
 
-export function issuePasswordResetLink(userId: string) {
-  return request<{ token: string; expiresAt: string; user: { id: string; fullName: string; role: 'owner' | 'doctor' } }>(
-    `/api/admin/users/${encodeURIComponent(userId)}/password-reset`,
-    {},
+export function decidePasswordResetRequest(id: string, decision: 'approve' | 'decline') {
+  return request<{ request: { id: string; status: 'approved' | 'declined' } }>(
+    `/api/admin/password-reset-requests/${encodeURIComponent(id)}/decision`,
+    { decision },
   );
 }
 

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Checkbox } from '../../../components/ui/Checkbox';
@@ -9,7 +9,7 @@ import { RoleSwitch } from '../../../components/ui/RoleSwitch';
 import { TextField } from '../../../components/ui/TextField';
 import { useForm } from '../../../hooks/useForm';
 import { useRequestState } from '../../../hooks/useRequestState';
-import { login, requestEmailVerification } from '../api';
+import { login } from '../api';
 import { AuthSubtitle, AuthTitle } from '../AuthText';
 import type { AuthScreen, ExitDestination, ScreenProps } from '../types';
 import styles from './Form.module.css';
@@ -68,8 +68,6 @@ export function LoginScreen({ variant, go, exit }: LoginScreenProps) {
   const config = CONFIG[variant];
   const { values, setField, toggleField } = useForm({ identifier: '', password: '', remember: true });
   const request = useRequestState();
-  const [verificationSent, setVerificationSent] = useState(false);
-
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     request.start();
@@ -134,22 +132,6 @@ export function LoginScreen({ variant, go, exit }: LoginScreenProps) {
       </div>
 
       {request.error && <p className={styles.errorNotice} role="alert">{request.error}</p>}
-      {request.error?.includes('Verify your email') && (
-        <LinkButton
-          disabled={verificationSent}
-          onClick={async () => {
-            if (!values.identifier.trim()) return;
-            try {
-              await requestEmailVerification(values.identifier.trim());
-              setVerificationSent(true);
-            } catch (error) {
-              request.fail(error);
-            }
-          }}
-        >
-          {verificationSent ? 'Verification email sent' : 'Resend verification email'}
-        </LinkButton>
-      )}
       <Button type="submit" disabled={request.pending}>{request.pending ? 'Signing in…' : 'Log In'}</Button>
       <FooterPrompt
         prompt={config.footer.prompt}

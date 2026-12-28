@@ -18,18 +18,7 @@ import {
 import { canTransitionOrderStatus, getInventoryShortages } from './orderRules.js';
 import { expirePendingOrders } from './orderExpiration.js';
 import { productCatalog } from './productCatalog.js';
-import {
-  EMAIL_VERIFICATION_TTL_MS,
-  RESETTABLE_ROLES,
-  createResetToken,
-  isWellFormedResetToken,
-  passwordProblem,
-} from './passwordReset.js';
-import {
-  passwordResetEmail,
-  sendResendEmail,
-  verificationEmail,
-} from './email.js';
+import { RESETTABLE_ROLES } from './passwordReset.js';
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
@@ -86,20 +75,6 @@ const passwordResetRequestLimiter = rateLimit({
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: 'Too many password reset requests. Please try again later.' },
-});
-const passwordResetConfirmLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  message: { error: 'Too many attempts. Please wait and try again.' },
-});
-const emailVerificationRequestLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  limit: 5,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  message: { error: 'Too many email verification requests. Please try again later.' },
 });
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
@@ -187,29 +162,7 @@ function safeUser(row) {
     fullName: row.full_name,
     email: row.email,
     role: row.role,
-    emailVerified: Boolean(row.email_verified_at),
   };
-}
-
-function appPublicUrl(req) {
-  const configured = process.env.APP_PUBLIC_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, '');
-  return `${req.protocol}://${req.get('host')}`;
-}
-
-async function createEmailVerification(client, userId) {
-  const token = randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_TTL_MS);
-  await client.query(
-    'UPDATE email_verification_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
-    [userId],
-  );
-  await client.query(
-    `INSERT INTO email_verification_tokens (token_hash, user_id, expires_at)
-     VALUES ($1, $2, $3)`,
-    [hashToken(token), userId, expiresAt],
-  );
-  return { token, expiresAt };
 }
 
 function normalizeEmail(email) {
@@ -477,7 +430,7 @@ async function findSessionUser(req) {
   const token = readCookie(req, cookieName);
   if (!token) return null;
   const result = await pool.query(
-    `SELECT u.id, u.full_name, u.email, u.role, u.status, u.email_verified_at
+    `SELECT u.id, u.full_name, u.email, u.role, u.status
      FROM auth_sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now()`,
@@ -534,39 +487,14 @@ app.post('/api/auth/register', requireSameOrigin, registrationLimiter, asyncRout
         user.province, user.city, user.barangay, user.prcLicense, user.specialization,
       ],
     );
-    const verification = await createEmailVerification(client, user.id);
     if (role === 'owner') {
+      const session = await createSession(client, user.id, false);
       await client.query('COMMIT');
-      try {
-        await sendResendEmail({
-          to: user.email,
-          ...verificationEmail({
-            name: user.fullName,
-            verificationUrl: `${appPublicUrl(req)}/#verify-email=${verification.token}`,
-          }),
-        });
-      } catch (emailError) {
-        console.error('Registration verification email could not be sent.', {
-          code: emailError.code ?? 'EMAIL_DELIVERY_FAILED',
-        });
-      }
-      return res.status(201).json({ emailVerificationRequired: true });
+      setSessionCookie(res, session);
+      return res.status(201).json({ user: safeUser({ ...user, full_name: user.fullName }) });
     }
     await client.query('COMMIT');
-    try {
-      await sendResendEmail({
-        to: user.email,
-        ...verificationEmail({
-          name: user.fullName,
-          verificationUrl: `${appPublicUrl(req)}/#verify-email=${verification.token}`,
-        }),
-      });
-    } catch (emailError) {
-      console.error('Doctor verification email could not be sent.', {
-        code: emailError.code ?? 'EMAIL_DELIVERY_FAILED',
-      });
-    }
-    return res.status(201).json({ pendingApproval: true, emailVerificationRequired: true });
+    return res.status(201).json({ pendingApproval: true });
   } catch (error) {
     await client.query('ROLLBACK');
     if (error.code === '23505') {
@@ -593,7 +521,7 @@ app.post('/api/auth/login', requireSameOrigin, loginLimiter, asyncRoute(async (r
     return res.status(400).json({ error: 'Enter your email and password.' });
   }
   const result = await pool.query(
-    'SELECT id, full_name, email, role, status, email_verified_at, password_hash FROM users WHERE email = $1',
+    'SELECT id, full_name, email, role, status, password_hash FROM users WHERE email = $1',
     [email],
   );
   const user = result.rows[0];
@@ -615,10 +543,6 @@ app.post('/api/auth/login', requireSameOrigin, loginLimiter, asyncRoute(async (r
   if (user.status !== 'active') {
     return res.status(403).json({ error: 'This account is currently unavailable. Contact the clinic administrator.' });
   }
-  if (!user.email_verified_at) {
-    return res.status(403).json({ error: 'Verify your email address before signing in.' });
-  }
-
   const token = readCookie(req, cookieName);
   if (token) await pool.query('DELETE FROM auth_sessions WHERE token_hash = $1', [hashToken(token)]);
   const session = await createSession(pool, user.id, req.body.remember === true);
@@ -636,102 +560,13 @@ app.post('/api/auth/logout', requireSameOrigin, asyncRoute(async (req, res) => {
   res.status(204).end();
 }));
 
-app.post('/api/auth/email-verification/request', requireSameOrigin, emailVerificationRequestLimiter, asyncRoute(async (req, res) => {
-  await ensureSchema();
-  const email = normalizeEmail(req.body?.email);
-  if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
-
-  const result = await pool.query(
-    `SELECT id, full_name, email FROM users
-     WHERE email = $1 AND role = ANY($2) AND status = ANY($3)`,
-    [email, RESETTABLE_ROLES, ['active', 'pending']],
-  );
-  const user = result.rows[0];
-  if (user) {
-    const verificationResult = await pool.query(
-      'SELECT email_verified_at FROM users WHERE id = $1',
-      [user.id],
-    );
-    if (!verificationResult.rows[0]?.email_verified_at) {
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        const verification = await createEmailVerification(client, user.id);
-        await client.query('COMMIT');
-        try {
-          await sendResendEmail({
-            to: user.email,
-            ...verificationEmail({
-              name: user.full_name,
-              verificationUrl: `${appPublicUrl(req)}/#verify-email=${verification.token}`,
-            }),
-          });
-        } catch (emailError) {
-          console.error('Verification email resend could not be sent.', {
-            code: emailError.code ?? 'EMAIL_DELIVERY_FAILED',
-          });
-        }
-      } catch (databaseError) {
-        await client.query('ROLLBACK');
-        throw databaseError;
-      } finally {
-        client.release();
-      }
-    }
-  }
-  return res.status(202).json({ requested: true });
-}));
-
-app.post('/api/auth/email-verification/confirm', requireSameOrigin, passwordResetConfirmLimiter, asyncRoute(async (req, res) => {
-  await ensureSchema();
-  const token = req.body?.token;
-  if (!isWellFormedResetToken(token)) {
-    return res.status(400).json({ error: 'This verification link is invalid or has expired.' });
-  }
-
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const consumed = await client.query(
-      `UPDATE email_verification_tokens t
-       SET used_at = now()
-       FROM users u
-       WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
-         AND u.id = t.user_id
-         AND u.status = ANY($2)
-       RETURNING t.user_id, u.role`,
-      [hashToken(token), ['active', 'pending']],
-    );
-    if (!consumed.rowCount) {
-      await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'This verification link is invalid or has expired.' });
-    }
-    const userId = consumed.rows[0].user_id;
-    await client.query(
-      'UPDATE users SET email_verified_at = now() WHERE id = $1',
-      [userId],
-    );
-    await client.query(
-      'UPDATE email_verification_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
-      [userId],
-    );
-    await client.query('COMMIT');
-    return res.json({ verified: true, role: consumed.rows[0].role });
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}));
-
 app.post('/api/auth/password-reset', requireSameOrigin, passwordResetRequestLimiter, asyncRoute(async (req, res) => {
   await ensureSchema();
   const email = normalizeEmail(req.body?.email);
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
 
   const result = await pool.query(
-    `SELECT id, full_name, email FROM users
+    `SELECT id, full_name FROM users
      WHERE email = $1 AND role = ANY($2) AND status = 'active'`,
     [email, RESETTABLE_ROLES],
   );
@@ -740,29 +575,25 @@ app.post('/api/auth/password-reset', requireSameOrigin, passwordResetRequestLimi
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query(
-        'UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
-        [user.id],
+      const requestId = randomUUID();
+      const inserted = await client.query(
+        `INSERT INTO password_reset_requests (id, user_id)
+         VALUES ($1, $2)
+         ON CONFLICT (user_id) WHERE status IN ('pending', 'approved') DO NOTHING
+         RETURNING id`,
+        [requestId, user.id],
       );
-      const reset = createResetToken();
-      await client.query(
-        'INSERT INTO password_reset_tokens (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
-        [hashToken(reset.token), user.id, reset.expiresAt],
-      );
-      await client.query('COMMIT');
-      try {
-        await sendResendEmail({
-          to: user.email,
-          ...passwordResetEmail({
-            name: user.full_name,
-            resetUrl: `${appPublicUrl(req)}/#reset-password=${reset.token}`,
-          }),
-        });
-      } catch (emailError) {
-        console.error('Password reset email could not be sent.', {
-          code: emailError.code ?? 'EMAIL_DELIVERY_FAILED',
-        });
+      if (inserted.rowCount) {
+        await client.query(
+          `INSERT INTO activity_events (
+             id, actor_id, actor_name, actor_role, event_type, title, detail,
+             entity_type, entity_id
+           ) VALUES ($1, NULL, 'Clinic system', 'system', 'password_reset_requested',
+                     'Password reset requested', $2, 'account', $3)`,
+          [randomUUID(), `${user.full_name} (${email}) requested a password reset.`, user.id],
+        );
       }
+      await client.query('COMMIT');
     } catch (databaseError) {
       await client.query('ROLLBACK');
       throw databaseError;
@@ -771,50 +602,6 @@ app.post('/api/auth/password-reset', requireSameOrigin, passwordResetRequestLimi
     }
   }
   return res.status(202).json({ requested: true });
-}));
-
-app.post('/api/auth/password-reset/confirm', requireSameOrigin, passwordResetConfirmLimiter, asyncRoute(async (req, res) => {
-  await ensureSchema();
-  const { token, password } = req.body ?? {};
-  const invalidLink = 'This reset link is invalid or has expired. Request a new password reset email.';
-  if (!isWellFormedResetToken(token)) return res.status(400).json({ error: invalidLink });
-  const problem = passwordProblem(password);
-  if (problem) return res.status(400).json({ error: problem });
-
-  const passwordHash = await hashPassword(password);
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    // Consuming the token is the atomic step: only one request can win, and it must still be
-    // unused, unexpired, and belong to an active owner or doctor.
-    const consumed = await client.query(
-      `UPDATE password_reset_tokens t
-       SET used_at = now()
-       FROM users u
-       WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
-         AND u.id = t.user_id AND u.status = 'active' AND u.role = ANY($2)
-       RETURNING t.user_id, u.role`,
-      [hashToken(token), RESETTABLE_ROLES],
-    );
-    if (!consumed.rowCount) {
-      await client.query('ROLLBACK');
-      return res.status(400).json({ error: invalidLink });
-    }
-    const { user_id: userId, role } = consumed.rows[0];
-    await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [passwordHash, userId]);
-    await client.query('DELETE FROM auth_sessions WHERE user_id = $1', [userId]);
-    await client.query(
-      'UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
-      [userId],
-    );
-    await client.query('COMMIT');
-    return res.json({ role });
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
 }));
 
 app.get('/api/owner/doctors', requireOwner, asyncRoute(async (_req, res) => {
@@ -3067,79 +2854,84 @@ app.post('/api/admin/doctor-applications/:id/approve', requireSameOrigin, requir
   return res.json({ approved: true });
 }));
 
-app.get('/api/admin/users', requireAdministrator, asyncRoute(async (req, res) => {
-  const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
-  const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
+app.get('/api/admin/password-reset-requests', requireAdministrator, asyncRoute(async (_req, res) => {
   const result = await pool.query(
-    `SELECT u.id, u.full_name, u.email, u.role,
-            (SELECT max(e.created_at) FROM activity_events e
-             WHERE e.event_type = 'password_reset_requested' AND e.entity_id = u.id
-               AND e.created_at > now() - interval '30 days'
-               AND e.created_at > COALESCE(
-                 (SELECT max(i.created_at) FROM activity_events i
-                  WHERE i.event_type = 'password_reset_issued' AND i.entity_id = u.id),
-                 '-infinity'::timestamptz
-               )) AS reset_requested_at
-     FROM users u
-     WHERE u.role = ANY($1) AND u.status = 'active'
-       AND ($2::text = '' OR u.full_name ILIKE $3 ESCAPE '\\' OR u.email ILIKE $3 ESCAPE '\\')
-     ORDER BY reset_requested_at DESC NULLS LAST, u.full_name, u.id
-     LIMIT 50`,
-    [RESETTABLE_ROLES, query, pattern],
+    `SELECT r.id, r.status, r.requested_at, r.decided_at,
+            u.id AS user_id, u.full_name, u.email, u.role
+     FROM password_reset_requests r
+     JOIN users u ON u.id = r.user_id
+     WHERE r.status IN ('pending', 'approved')
+     ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END, r.requested_at ASC
+     LIMIT 100`,
   );
-  res.json({
-    users: result.rows.map((row) => ({
+  return res.json({
+    requests: result.rows.map((row) => ({
       id: row.id,
-      fullName: row.full_name,
-      email: row.email,
-      role: row.role,
-      resetRequestedAt: row.reset_requested_at,
+      status: row.status,
+      requestedAt: row.requested_at,
+      decidedAt: row.decided_at,
+      user: {
+        id: row.user_id,
+        fullName: row.full_name,
+        email: row.email,
+        role: row.role,
+      },
     })),
   });
 }));
 
-app.post('/api/admin/users/:id/password-reset', requireSameOrigin, requireAdministrator, asyncRoute(async (req, res) => {
-  const { token, expiresAt } = createResetToken();
+app.post('/api/admin/password-reset-requests/:id/decision', requireSameOrigin, requireAdministrator, asyncRoute(async (req, res) => {
+  const decision = req.body?.decision;
+  if (!['approve', 'decline'].includes(decision)) {
+    return res.status(400).json({ error: 'Choose approve or decline for this password reset request.' });
+  }
+
   const client = await pool.connect();
+  let transactionOpen = false;
   try {
     await client.query('BEGIN');
-    const target = await client.query(
-      `SELECT id, full_name, role FROM users
-       WHERE id = $1 AND role = ANY($2) AND status = 'active'
-       FOR UPDATE`,
+    transactionOpen = true;
+    const requestResult = await client.query(
+      `SELECT r.id, r.user_id, u.full_name, u.email
+       FROM password_reset_requests r
+       JOIN users u ON u.id = r.user_id
+       WHERE r.id = $1 AND r.status = 'pending'
+         AND u.role = ANY($2) AND u.status = 'active'
+       FOR UPDATE OF r, u`,
       [req.params.id, RESETTABLE_ROLES],
     );
-    if (!target.rowCount) {
+    const resetRequest = requestResult.rows[0];
+    if (!resetRequest) {
       await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'That active pet owner or doctor account was not found.' });
+      transactionOpen = false;
+      return res.status(404).json({ error: 'That pending password reset request was not found.' });
     }
-    const user = target.rows[0];
-    // Only the newest link works; issuing a new one retires any earlier unused link.
     await client.query(
-      'UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
-      [user.id],
-    );
-    await client.query(
-      'INSERT INTO password_reset_tokens (token_hash, user_id, created_by, expires_at) VALUES ($1, $2, $3, $4)',
-      [hashToken(token), user.id, req.user.id, expiresAt],
+      `UPDATE password_reset_requests
+       SET status = $2, decided_by = $3, decided_at = now()
+       WHERE id = $1`,
+      [resetRequest.id, decision === 'approve' ? 'approved' : 'declined', req.user.id],
     );
     await client.query(
       `INSERT INTO activity_events (
          id, actor_id, actor_name, actor_role, event_type, title, detail,
          entity_type, entity_id, admin_read_at
-       ) VALUES ($1, $2, $3, 'admin', 'password_reset_issued', 'Password reset link issued', $4,
-                 'account', $5, now())`,
-      [randomUUID(), req.user.id, req.user.full_name, `Reset link issued for ${user.full_name}.`, user.id],
+       ) VALUES ($1, $2, $3, 'admin', $4, $5, $6, 'account', $7, now())`,
+      [
+        randomUUID(),
+        req.user.id,
+        req.user.full_name,
+        decision === 'approve' ? 'password_reset_approved' : 'password_reset_declined',
+        decision === 'approve' ? 'Password reset request approved' : 'Password reset request declined',
+        `${resetRequest.full_name} (${resetRequest.email})`,
+        resetRequest.user_id,
+      ],
     );
     await client.query('COMMIT');
-    res.set('Cache-Control', 'no-store');
-    return res.status(201).json({
-      token,
-      expiresAt,
-      user: { id: user.id, fullName: user.full_name, role: user.role },
-    });
+    transactionOpen = false;
+    return res.json({ request: { id: resetRequest.id, status: decision === 'approve' ? 'approved' : 'declined' } });
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (transactionOpen) await client.query('ROLLBACK');
     throw error;
   } finally {
     client.release();

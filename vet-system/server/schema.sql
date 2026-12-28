@@ -22,28 +22,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS users_prc_license_unique
 ALTER TABLE users
   ADD COLUMN IF NOT EXISTS updated_by text REFERENCES users(id) ON DELETE SET NULL;
 
-ALTER TABLE users
-  ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
-
-UPDATE users
-SET email_verified_at = created_at
-WHERE email_verified_at IS NULL AND role = 'admin';
-
-UPDATE users
-SET email_verified_at = created_at
-WHERE email_verified_at IS NULL;
-
-CREATE TABLE IF NOT EXISTS email_verification_tokens (
-  token_hash text PRIMARY KEY,
-  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  expires_at timestamptz NOT NULL,
-  used_at timestamptz
-);
-
-CREATE INDEX IF NOT EXISTS email_verification_tokens_user_idx
-  ON email_verification_tokens (user_id);
-
 CREATE TABLE IF NOT EXISTS auth_sessions (
   token_hash text PRIMARY KEY,
   user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -65,6 +43,29 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 
 CREATE INDEX IF NOT EXISTS password_reset_tokens_user_idx
   ON password_reset_tokens (user_id);
+
+UPDATE password_reset_tokens
+SET used_at = now()
+WHERE used_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS password_reset_requests (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status text NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'approved', 'declined', 'completed')),
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  decided_at timestamptz,
+  decided_by text REFERENCES users(id) ON DELETE SET NULL,
+  completed_at timestamptz,
+  completed_by text REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS password_reset_requests_open_user_idx
+  ON password_reset_requests (user_id)
+  WHERE status IN ('pending', 'approved');
+
+CREATE INDEX IF NOT EXISTS password_reset_requests_status_idx
+  ON password_reset_requests (status, requested_at);
 
 CREATE TABLE IF NOT EXISTS pets (
   id text PRIMARY KEY,
