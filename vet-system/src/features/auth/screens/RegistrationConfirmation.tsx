@@ -1,16 +1,15 @@
 import { StatusScreen } from './StatusScreen';
 import type { ScreenProps } from '../types';
 
-export function RegistrationConfirmation({ go, exit }: ScreenProps) {
+export function RegistrationConfirmation({ go }: Pick<ScreenProps, 'go'>) {
   return (
     <StatusScreen
       icon="check-green"
       tone="ok"
-      title="All set!"
-      description="Your Pet Owner account has been created. Welcome to the MFC PET LIFE family."
+      title="Check your email"
+      description="Your Pet Owner account has been created. Open the verification link in your email to activate it. The link expires after 24 hours."
       actions={[
-        { label: 'Go to Pet Owner Home', variant: 'primary', onClick: () => exit('owner-home') },
-        { label: 'Back to Login', variant: 'secondary', onClick: () => go('owner-login') },
+        { label: 'Go to Pet Owner Login', variant: 'primary', onClick: () => go('owner-login') },
       ]}
     />
   );

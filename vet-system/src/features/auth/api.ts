@@ -5,6 +5,7 @@ export interface AuthUser {
   fullName: string;
   email: string;
   role: AccountRole;
+  emailVerified: boolean;
 }
 
 interface ApiErrorBody {
@@ -73,7 +74,11 @@ export function register(input: {
   prcLicense?: string;
   specialization?: string;
 }) {
-  return request<{ user?: AuthUser; pendingApproval?: boolean }>('/api/auth/register', input);
+  return request<{
+    user?: AuthUser;
+    pendingApproval?: boolean;
+    emailVerificationRequired?: boolean;
+  }>('/api/auth/register', input);
 }
 
 export interface OwnerProfile {
@@ -106,6 +111,14 @@ export function logout() {
 
 export function requestPasswordReset(email: string) {
   return request<{ requested: boolean }>('/api/auth/password-reset', { email });
+}
+
+export function requestEmailVerification(email: string) {
+  return request<{ requested: boolean }>('/api/auth/email-verification/request', { email });
+}
+
+export function confirmEmailVerification(token: string) {
+  return request<{ verified: boolean; role: AccountRole }>('/api/auth/email-verification/confirm', { token });
 }
 
 export function confirmPasswordReset(input: { token: string; password: string }) {

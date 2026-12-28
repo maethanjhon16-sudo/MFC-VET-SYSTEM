@@ -12,6 +12,7 @@ export type AuthScreen =
   | 'registration-confirmation'
   | 'reset-link-sent'
   | 'reset-password'
+  | 'verify-email'
   | 'password-updated'
   | 'doctor-pending-approval';
 

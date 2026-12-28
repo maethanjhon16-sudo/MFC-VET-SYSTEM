@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   RESET_TOKEN_TTL_MS,
   createResetToken,
+  EMAIL_VERIFICATION_TTL_MS,
   isWellFormedResetToken,
   passwordProblem,
 } from './passwordReset.js';
@@ -14,6 +15,10 @@ test('reset tokens are well formed, unique, and expire after the TTL', () => {
   assert.ok(isWellFormedResetToken(a.token));
   assert.notEqual(a.token, b.token);
   assert.equal(a.expiresAt.getTime(), now + RESET_TOKEN_TTL_MS);
+});
+
+test('email verification links use a 24-hour TTL', () => {
+  assert.equal(EMAIL_VERIFICATION_TTL_MS, 24 * 60 * 60 * 1000);
 });
 
 test('malformed reset tokens are rejected', () => {
