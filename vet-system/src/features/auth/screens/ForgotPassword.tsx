@@ -35,7 +35,7 @@ export function ForgotPassword({ go, onRequested }: ForgotPasswordProps) {
     <form className={styles.form} onSubmit={handleSubmit}>
       <Badge tone="sage">Account recovery</Badge>
       <AuthTitle>Reset your password</AuthTitle>
-      <AuthSubtitle>Enter the email you registered with. The clinic administrator will confirm it’s you and give you a secure link to choose a new password.</AuthSubtitle>
+      <AuthSubtitle>Enter the email you registered with. We’ll email you a secure one-time link to choose a new password.</AuthSubtitle>
 
       <TextField
         label="Email address"

@@ -19,11 +19,17 @@ import { canTransitionOrderStatus, getInventoryShortages } from './orderRules.js
 import { expirePendingOrders } from './orderExpiration.js';
 import { productCatalog } from './productCatalog.js';
 import {
+  EMAIL_VERIFICATION_TTL_MS,
   RESETTABLE_ROLES,
   createResetToken,
   isWellFormedResetToken,
   passwordProblem,
 } from './passwordReset.js';
+import {
+  passwordResetEmail,
+  sendResendEmail,
+  verificationEmail,
+} from './email.js';
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
@@ -87,6 +93,13 @@ const passwordResetConfirmLimiter = rateLimit({
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   message: { error: 'Too many attempts. Please wait and try again.' },
+});
+const emailVerificationRequestLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many email verification requests. Please try again later.' },
 });
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
@@ -169,7 +182,34 @@ function hashToken(token) {
 }
 
 function safeUser(row) {
-  return { id: row.id, fullName: row.full_name, email: row.email, role: row.role };
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    email: row.email,
+    role: row.role,
+    emailVerified: Boolean(row.email_verified_at),
+  };
+}
+
+function appPublicUrl(req) {
+  const configured = process.env.APP_PUBLIC_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, '');
+  return `${req.protocol}://${req.get('host')}`;
+}
+
+async function createEmailVerification(client, userId) {
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_TTL_MS);
+  await client.query(
+    'UPDATE email_verification_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+    [userId],
+  );
+  await client.query(
+    `INSERT INTO email_verification_tokens (token_hash, user_id, expires_at)
+     VALUES ($1, $2, $3)`,
+    [hashToken(token), userId, expiresAt],
+  );
+  return { token, expiresAt };
 }
 
 function normalizeEmail(email) {
@@ -437,7 +477,7 @@ async function findSessionUser(req) {
   const token = readCookie(req, cookieName);
   if (!token) return null;
   const result = await pool.query(
-    `SELECT u.id, u.full_name, u.email, u.role, u.status
+    `SELECT u.id, u.full_name, u.email, u.role, u.status, u.email_verified_at
      FROM auth_sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now()`,
@@ -494,14 +534,39 @@ app.post('/api/auth/register', requireSameOrigin, registrationLimiter, asyncRout
         user.province, user.city, user.barangay, user.prcLicense, user.specialization,
       ],
     );
+    const verification = await createEmailVerification(client, user.id);
     if (role === 'owner') {
-      const session = await createSession(client, user.id, false);
       await client.query('COMMIT');
-      setSessionCookie(res, session);
-      return res.status(201).json({ user: safeUser({ ...user, full_name: user.fullName }) });
+      try {
+        await sendResendEmail({
+          to: user.email,
+          ...verificationEmail({
+            name: user.fullName,
+            verificationUrl: `${appPublicUrl(req)}/#verify-email=${verification.token}`,
+          }),
+        });
+      } catch (emailError) {
+        console.error('Registration verification email could not be sent.', {
+          code: emailError.code ?? 'EMAIL_DELIVERY_FAILED',
+        });
+      }
+      return res.status(201).json({ emailVerificationRequired: true });
     }
     await client.query('COMMIT');
-    return res.status(201).json({ pendingApproval: true });
+    try {
+      await sendResendEmail({
+        to: user.email,
+        ...verificationEmail({
+          name: user.fullName,
+          verificationUrl: `${appPublicUrl(req)}/#verify-email=${verification.token}`,
+        }),
+      });
+    } catch (emailError) {
+      console.error('Doctor verification email could not be sent.', {
+        code: emailError.code ?? 'EMAIL_DELIVERY_FAILED',
+      });
+    }
+    return res.status(201).json({ pendingApproval: true, emailVerificationRequired: true });
   } catch (error) {
     await client.query('ROLLBACK');
     if (error.code === '23505') {
@@ -528,7 +593,7 @@ app.post('/api/auth/login', requireSameOrigin, loginLimiter, asyncRoute(async (r
     return res.status(400).json({ error: 'Enter your email and password.' });
   }
   const result = await pool.query(
-    'SELECT id, full_name, email, role, status, password_hash FROM users WHERE email = $1',
+    'SELECT id, full_name, email, role, status, email_verified_at, password_hash FROM users WHERE email = $1',
     [email],
   );
   const user = result.rows[0];
@@ -550,6 +615,9 @@ app.post('/api/auth/login', requireSameOrigin, loginLimiter, asyncRoute(async (r
   if (user.status !== 'active') {
     return res.status(403).json({ error: 'This account is currently unavailable. Contact the clinic administrator.' });
   }
+  if (!user.email_verified_at) {
+    return res.status(403).json({ error: 'Verify your email address before signing in.' });
+  }
 
   const token = readCookie(req, cookieName);
   if (token) await pool.query('DELETE FROM auth_sessions WHERE token_hash = $1', [hashToken(token)]);
@@ -568,37 +636,139 @@ app.post('/api/auth/logout', requireSameOrigin, asyncRoute(async (req, res) => {
   res.status(204).end();
 }));
 
-// Password recovery without email delivery:
-//   1. The person asks for a reset here. We always answer the same way so the form cannot be
-//      used to discover which emails have accounts, and we quietly notify the administrators.
-//   2. An administrator verifies the person and issues a single-use, expiring link
-//      (POST /api/admin/users/:id/password-reset) and passes it on.
-//   3. The person opens the link and chooses a new password (POST .../confirm).
+app.post('/api/auth/email-verification/request', requireSameOrigin, emailVerificationRequestLimiter, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  const email = normalizeEmail(req.body?.email);
+  if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+
+  const result = await pool.query(
+    `SELECT id, full_name, email FROM users
+     WHERE email = $1 AND role = ANY($2) AND status = ANY($3)`,
+    [email, RESETTABLE_ROLES, ['active', 'pending']],
+  );
+  const user = result.rows[0];
+  if (user) {
+    const verificationResult = await pool.query(
+      'SELECT email_verified_at FROM users WHERE id = $1',
+      [user.id],
+    );
+    if (!verificationResult.rows[0]?.email_verified_at) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const verification = await createEmailVerification(client, user.id);
+        await client.query('COMMIT');
+        try {
+          await sendResendEmail({
+            to: user.email,
+            ...verificationEmail({
+              name: user.full_name,
+              verificationUrl: `${appPublicUrl(req)}/#verify-email=${verification.token}`,
+            }),
+          });
+        } catch (emailError) {
+          console.error('Verification email resend could not be sent.', {
+            code: emailError.code ?? 'EMAIL_DELIVERY_FAILED',
+          });
+        }
+      } catch (databaseError) {
+        await client.query('ROLLBACK');
+        throw databaseError;
+      } finally {
+        client.release();
+      }
+    }
+  }
+  return res.status(202).json({ requested: true });
+}));
+
+app.post('/api/auth/email-verification/confirm', requireSameOrigin, passwordResetConfirmLimiter, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  const token = req.body?.token;
+  if (!isWellFormedResetToken(token)) {
+    return res.status(400).json({ error: 'This verification link is invalid or has expired.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const consumed = await client.query(
+      `UPDATE email_verification_tokens t
+       SET used_at = now()
+       FROM users u
+       WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
+         AND u.id = t.user_id
+         AND u.status = ANY($2)
+       RETURNING t.user_id, u.role`,
+      [hashToken(token), ['active', 'pending']],
+    );
+    if (!consumed.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'This verification link is invalid or has expired.' });
+    }
+    const userId = consumed.rows[0].user_id;
+    await client.query(
+      'UPDATE users SET email_verified_at = now() WHERE id = $1',
+      [userId],
+    );
+    await client.query(
+      'UPDATE email_verification_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+      [userId],
+    );
+    await client.query('COMMIT');
+    return res.json({ verified: true, role: consumed.rows[0].role });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
 app.post('/api/auth/password-reset', requireSameOrigin, passwordResetRequestLimiter, asyncRoute(async (req, res) => {
   await ensureSchema();
   const email = normalizeEmail(req.body?.email);
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
 
   const result = await pool.query(
-    `SELECT id, full_name FROM users
+    `SELECT id, full_name, email FROM users
      WHERE email = $1 AND role = ANY($2) AND status = 'active'`,
     [email, RESETTABLE_ROLES],
   );
   const user = result.rows[0];
   if (user) {
-    await pool.query(
-      `INSERT INTO activity_events (
-         id, actor_id, actor_name, actor_role, event_type, title, detail, entity_type, entity_id
-       )
-       SELECT $1::text, NULL::text, 'Clinic system', 'system', 'password_reset_requested',
-              'Password reset requested', $2::text, 'account', $3::text
-       WHERE NOT EXISTS (
-         SELECT 1 FROM activity_events
-         WHERE event_type = 'password_reset_requested' AND entity_id = $3::text
-           AND created_at > now() - interval '15 minutes'
-       )`,
-      [randomUUID(), `${user.full_name} (${email}) asked for a password reset link.`, user.id],
-    );
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        'UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+        [user.id],
+      );
+      const reset = createResetToken();
+      await client.query(
+        'INSERT INTO password_reset_tokens (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
+        [hashToken(reset.token), user.id, reset.expiresAt],
+      );
+      await client.query('COMMIT');
+      try {
+        await sendResendEmail({
+          to: user.email,
+          ...passwordResetEmail({
+            name: user.full_name,
+            resetUrl: `${appPublicUrl(req)}/#reset-password=${reset.token}`,
+          }),
+        });
+      } catch (emailError) {
+        console.error('Password reset email could not be sent.', {
+          code: emailError.code ?? 'EMAIL_DELIVERY_FAILED',
+        });
+      }
+    } catch (databaseError) {
+      await client.query('ROLLBACK');
+      throw databaseError;
+    } finally {
+      client.release();
+    }
   }
   return res.status(202).json({ requested: true });
 }));
@@ -606,7 +776,7 @@ app.post('/api/auth/password-reset', requireSameOrigin, passwordResetRequestLimi
 app.post('/api/auth/password-reset/confirm', requireSameOrigin, passwordResetConfirmLimiter, asyncRoute(async (req, res) => {
   await ensureSchema();
   const { token, password } = req.body ?? {};
-  const invalidLink = 'This reset link is invalid or has expired. Ask the clinic administrator for a new one.';
+  const invalidLink = 'This reset link is invalid or has expired. Request a new password reset email.';
   if (!isWellFormedResetToken(token)) return res.status(400).json({ error: invalidLink });
   const problem = passwordProblem(password);
   if (problem) return res.status(400).json({ error: problem });

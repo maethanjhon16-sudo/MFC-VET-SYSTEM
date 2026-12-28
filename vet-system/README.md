@@ -40,6 +40,19 @@ copy it to `.env`, replace the placeholder with your Neon pooled connection stri
 `npm run dev`. The Vite dev server proxies `/api` to the local Node server. Do not commit
 `.env`.
 
+Email verification and password recovery use Resend. Set these Render environment variables:
+
+- `RESEND_API_KEY`: the Resend API key. Keep it secret in Render, never in frontend code.
+- `EMAIL_FROM`: a sender address on a domain verified in Resend, for example `MFC PET LIFE <noreply@example.com>`.
+- `APP_PUBLIC_URL`: the public HTTPS origin of the Render service, such as `https://mfc-vet-system-fullstack.onrender.com`.
+
+Verification links expire after 24 hours. Password-reset links expire after 60 minutes and remain
+single-use. Raw tokens are not stored: only SHA-256 hashes are saved in Neon. Requests are rate
+limited and return generic responses to avoid revealing account existence. Existing accounts are
+preserved during schema migration; newly registered owners and doctors must verify their email
+before signing in. If Resend is not configured, account creation still succeeds locally but email
+delivery fails safely and the verification/resend endpoint should be used after configuration.
+
 Create the first administrator locally with `DATABASE_URL` and `ADMIN_BOOTSTRAP_PASSWORD`
 set in the process environment, then run:
 

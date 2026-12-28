@@ -10,6 +10,7 @@ import { PasswordUpdated } from './screens/PasswordUpdated';
 import { RegistrationConfirmation } from './screens/RegistrationConfirmation';
 import { ResetLinkSent } from './screens/ResetLinkSent';
 import { ResetPassword } from './screens/ResetPassword';
+import { VerifyEmail } from './screens/VerifyEmail';
 import { RoleSelection } from './screens/RoleSelection';
 import type { AuthUser } from './api';
 import type { AuthScreen, ExitDestination } from './types';
@@ -21,9 +22,17 @@ interface AuthFlowProps {
   notice?: string | null;
   /** One-time token from an administrator-issued reset link. */
   resetToken?: string | null;
+  /** One-time token from an email verification link. */
+  verificationToken?: string | null;
 }
 
-export function AuthFlow({ initialScreen = 'role-selection', onExit, notice, resetToken = null }: AuthFlowProps) {
+export function AuthFlow({
+  initialScreen = 'role-selection',
+  onExit,
+  notice,
+  resetToken = null,
+  verificationToken = null,
+}: AuthFlowProps) {
   const [state, dispatch] = useReducer(authReducer, initialScreen, createInitialState);
 
   const go = useCallback((to: AuthScreen) => dispatch({ type: 'NAVIGATE', to }), []);
@@ -59,6 +68,10 @@ export function AuthFlow({ initialScreen = 'role-selection', onExit, notice, res
           case 'reset-password':
             return resetToken
               ? <ResetPassword go={go} token={resetToken} onUpdated={(role) => dispatch({ type: 'PASSWORD_UPDATED', role })} />
+              : <ForgotPassword go={go} onRequested={(email) => dispatch({ type: 'RESET_LINK_REQUESTED', email })} />;
+          case 'verify-email':
+            return verificationToken
+              ? <VerifyEmail go={go} token={verificationToken} />
               : <ForgotPassword go={go} onRequested={(email) => dispatch({ type: 'RESET_LINK_REQUESTED', email })} />;
           case 'password-updated':
             return <PasswordUpdated go={go} role={state.resetRole} />;
