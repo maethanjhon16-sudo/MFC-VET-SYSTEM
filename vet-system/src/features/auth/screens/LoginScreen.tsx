@@ -66,7 +66,7 @@ interface LoginScreenProps extends ScreenProps {
 
 export function LoginScreen({ variant, go, exit }: LoginScreenProps) {
   const config = CONFIG[variant];
-  const { values, setField, toggleField } = useForm({ identifier: '', password: '', remember: true });
+  const { values, setField } = useForm({ identifier: '', password: '', remember: true });
   const request = useRequestState();
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -83,7 +83,7 @@ export function LoginScreen({ variant, go, exit }: LoginScreenProps) {
         email: identifier.trim(),
         password,
         role: variant === 'admin' ? 'admin' : variant,
-        remember: formData.has('remember'),
+        remember: values.remember,
       });
       exit(config.onLogin, user);
     } catch (error) {
@@ -123,7 +123,7 @@ export function LoginScreen({ variant, go, exit }: LoginScreenProps) {
       />
 
       <div className={styles.options}>
-        <Checkbox checked={values.remember} onChange={() => toggleField('remember')} name="remember">
+        <Checkbox checked={values.remember} onChange={(checked) => setField('remember', checked)} name="remember">
           Remember me
         </Checkbox>
         <LinkButton onClick={() => go('forgot-password')} style={{ fontSize: 13 }}>
