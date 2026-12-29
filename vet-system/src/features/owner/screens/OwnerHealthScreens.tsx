@@ -159,7 +159,6 @@ export function OwnerMessages({ ownerId }: { ownerId: string }) {
         <div className={s.title}>
           <span className={s.eyebrow}>CARE TEAM</span>
           <h1>Messages</h1>
-          <p>Ask a veterinarian about your pet’s care. Replies refresh while this page is open.</p>
         </div>
         <button type="button" className={`${s.btn} ${s.btnSecondary}`} onClick={() => setStarting((value) => !value)}>
           {starting ? 'Close new message' : '＋ New message'}
@@ -195,7 +194,7 @@ export function OwnerMessages({ ownerId }: { ownerId: string }) {
         <aside className={s.threadList} aria-label="Conversations">
           <h2>Conversations</h2>
           {loading && <p className={s.empty}>Loading conversations…</p>}
-          {!loading && conversations.length === 0 && <p className={s.empty}>No conversations yet. Start a message when you need help.</p>}
+          {!loading && conversations.length === 0 && <p className={s.empty}>No conversations yet.</p>}
           {conversations.map((conversation) => (
             <button
               type="button"
@@ -236,8 +235,7 @@ export function OwnerMessages({ ownerId }: { ownerId: string }) {
             </>
           ) : (
             <div className={s.chatEmpty}>
-              <h2>{loading ? 'Loading your inbox' : 'Your care team is here'}</h2>
-              <p>Select a conversation or start a new message with a veterinarian.</p>
+              <h2>{loading ? 'Loading your inbox' : 'Select a conversation'}</h2>
             </div>
           )}
         </div>
@@ -322,7 +320,6 @@ export function OwnerMedicalRecords({ nav, initialPetId = '' }: { nav: OwnerNav;
         <div className={s.title}>
           <span className={s.eyebrow}>YOUR PETS</span>
           <h1>Medical records</h1>
-          <p>Visit notes, follow-up plans, and test results recorded by the clinic.</p>
         </div>
         <div className={s.headerActions}>
           <select className={s.filterSelect} value={petId} onChange={(event) => setPetId(event.target.value)} aria-label="Filter medical records by pet">
@@ -337,7 +334,6 @@ export function OwnerMedicalRecords({ nav, initialPetId = '' }: { nav: OwnerNav;
       {!loading && !error && entries.length === 0 && (
         <section className={`${s.card} ${s.emptyCard}`}>
           <h2>No medical records yet</h2>
-          <p>Records and lab results will appear here after your pet receives care from the clinic.</p>
           <button type="button" className={`${s.btn} ${s.btnPrimary}`} onClick={() => nav.appointments()}>View appointments</button>
         </section>
       )}

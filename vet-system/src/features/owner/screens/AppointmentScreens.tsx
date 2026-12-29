@@ -461,14 +461,13 @@ export function AppointmentBooking({
         <div>
           <span className={styles.eyebrow}>APPOINTMENTS</span>
           <h1>Book an appointment</h1>
-          <p>Choose your pet’s service and preferred visit time.</p>
         </div>
         <button type="button" className={styles.secondaryButton} onClick={onCancel}>My appointments</button>
       </header>
 
       <form className={styles.bookingLayout} onSubmit={submit}>
         <section className={styles.card}>
-          <div className={styles.sectionHeading}><span>1</span><div><h2>Visit details</h2><p>Tell us which pet needs care.</p></div></div>
+          <div className={styles.sectionHeading}><span>1</span><div><h2>Visit details</h2></div></div>
           <div className={styles.fields}>
             <label className={styles.field}>
               <span>Pet</span>
@@ -767,7 +766,6 @@ export function OwnerAppointments({ onBook, onCancel }: { onBook: () => void; on
         <div>
           <span className={styles.eyebrow}>YOUR VISITS</span>
           <h1>My appointments</h1>
-          <p>Review visit requests. Revisit suggestions from your veterinarian can be confirmed or declined here.</p>
         </div>
         <div className={styles.headingActions}>
           <button type="button" className={styles.secondaryButton} onClick={() => void load()}>Refresh</button>
@@ -845,9 +843,9 @@ export function OwnerAppointments({ onBook, onCancel }: { onBook: () => void; on
         {state.loading
           ? <p className={styles.empty}>Loading your appointments…</p>
           : state.appointments.length === 0
-            ? <div className={`${styles.card} ${styles.emptyCard}`}><h2>No appointments yet</h2><p>Your submitted requests and confirmed visits will appear here.</p><button type="button" className={styles.primaryButton} onClick={onBook}>Book your first visit</button></div>
+            ? <div className={`${styles.card} ${styles.emptyCard}`}><h2>No appointments yet</h2><button type="button" className={styles.primaryButton} onClick={onBook}>Book your first visit</button></div>
             : visibleAppointments.length === 0
-              ? <div className={`${styles.card} ${styles.emptyCard}`}><h2>No visits scheduled for this day</h2><p>Choose another day in the calendar or review all appointment requests.</p><button type="button" className={styles.secondaryButton} onClick={() => setShowAllAppointments(true)}>Show all appointments</button></div>
+              ? <div className={`${styles.card} ${styles.emptyCard}`}><h2>No visits scheduled for this day</h2><button type="button" className={styles.secondaryButton} onClick={() => setShowAllAppointments(true)}>Show all appointments</button></div>
               : visibleAppointments.map((appointment) => {
                 const canRequestChange = appointment.status === 'confirmed'
                   && new Date(appointment.scheduledAt).getTime() > Date.now();

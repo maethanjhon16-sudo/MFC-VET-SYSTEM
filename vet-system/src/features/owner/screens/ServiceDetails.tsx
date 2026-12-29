@@ -103,7 +103,7 @@ export function ServiceDetails({ nav, service, isEnabled }: { nav: OwnerNav; ser
         </aside>
       </div>
 
-      <RailSection title="Explore other services" subtitle="Everything your pet needs, under one roof" linkLabel="All 8 services" onLink={() => nav.services()}>
+      <RailSection title="Explore other services" linkLabel="All 8 services" onLink={() => nav.services()}>
         {others.map((svc) => (
           <ServiceMiniCard key={svc.id} service={svc} width={200} onOpen={() => nav.service(svc.id)} />
         ))}

@@ -139,7 +139,7 @@ export function OwnerPetProfile({ id, nav }: { id: string; nav: OwnerNav }) {
       )}
       <section className={`${s.card} ${s.petProfileNote}`}>
         <span className={s.quickIcon}><Icon name="quick-file" size={24} /></span>
-        <div><h2>Connected care history</h2><p>Appointments, visit notes, treatments, follow-up plans, and test results for {pet.name} are grouped in the medical records view.</p></div>
+        <div><h2>Connected care history</h2></div>
         <button type="button" className={`${s.btn} ${s.btnSecondary}`} onClick={() => nav.records(pet.id)}>View records</button>
       </section>
     </div>

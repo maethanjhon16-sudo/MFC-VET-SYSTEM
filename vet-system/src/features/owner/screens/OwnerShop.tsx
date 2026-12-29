@@ -46,7 +46,6 @@ export function OwnerShop({ nav, chip, query, sort, sortOpen, cartCount, stockLe
         <div className={s.title}>
           <span className={s.eyebrow}>SHOP</span>
           <h1>Pet shop</h1>
-          <p>Food, vitamins, grooming and accessories — delivered from the clinic.</p>
         </div>
         <div className={s.headerActions}>
           <button type="button" className={`${s.btn} ${s.btnSecondary}`} onClick={nav.cart}>
