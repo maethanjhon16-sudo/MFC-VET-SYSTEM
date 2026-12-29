@@ -170,6 +170,7 @@ function mapAppointment(appointment: ApiAppointment): Appointment {
 interface DoctorState {
   doctorName: string;
   view: DoctorView;
+  history: DoctorView[];
   patients: Patient[];
   appointments: Appointment[];
   labResults: ApiLabResult[];
@@ -217,6 +218,7 @@ function createInitialState(doctorName: string): DoctorState {
   return {
     doctorName,
     view: 'dashboard',
+    history: [],
     patients: [],
     appointments: [],
     labResults: [],
@@ -241,23 +243,52 @@ function createInitialState(doctorName: string): DoctorState {
 function doctorReducer(state: DoctorState, action: DoctorAction): DoctorState {
   switch (action.type) {
     case 'NAVIGATE':
-      return { ...state, view: action.view, message: '' };
+      return action.view === state.view
+        ? { ...state, message: '' }
+        : { ...state, view: action.view, history: [...state.history, state.view], message: '' };
     case 'DOCTOR_NAME_UPDATED':
       return { ...state, doctorName: action.name };
     case 'SET_SEARCH':
       return { ...state, search: action.value };
     case 'OPEN_APPOINTMENT':
-      return { ...state, view: 'appointment-details', selectedAppointmentId: action.id, message: '' };
+      return {
+        ...state,
+        view: 'appointment-details',
+        history: state.view === 'appointment-details' ? state.history : [...state.history, state.view],
+        selectedAppointmentId: action.id,
+        message: '',
+      };
     case 'OPEN_PATIENT':
-      return { ...state, view: 'patient-details', selectedPatientId: action.id, patientRecords: [], patientRecordsLoading: true, patientRecordsError: null, message: '' };
+      return {
+        ...state,
+        view: 'patient-details',
+        history: state.view === 'patient-details' ? state.history : [...state.history, state.view],
+        selectedPatientId: action.id,
+        patientRecords: [],
+        patientRecordsLoading: true,
+        patientRecordsError: null,
+        message: '',
+      };
     case 'PATIENT_RECORDS_LOADING':
       return { ...state, patientRecordsLoading: true, patientRecordsError: null };
     case 'PATIENT_RECORDS_LOADED':
       return { ...state, patientRecords: action.records, patientRecordsLoading: false, patientRecordsError: null };
     case 'PATIENT_RECORDS_FAILED':
       return { ...state, patientRecordsLoading: false, patientRecordsError: action.message };
-    case 'BACK':
-      return { ...state, view: state.view === 'appointment-details' ? 'appointments' : 'patients', message: '' };
+    case 'BACK': {
+      const previous = state.history.at(-1);
+      const fallback = state.view === 'appointment-details'
+        ? 'appointments'
+        : state.view === 'patient-details'
+          ? 'patients'
+          : 'dashboard';
+      return {
+        ...state,
+        view: previous ?? fallback,
+        history: previous ? state.history.slice(0, -1) : [],
+        message: '',
+      };
+    }
     case 'APPOINTMENTS_LOADED':
       return {
         ...state,
@@ -529,22 +560,27 @@ export function DoctorFlow({ doctorName, onSignOut }: DoctorFlowProps) {
 
       <main className={styles.main}>
         <header className={styles.topbar}>
-          <label className={`${styles.searchBox} ${styles.topSearch}`}>
-            <Icon name="search" size={18} />
-            <input
-              value={state.search}
-              onFocus={() => navigate('patients')}
-              onChange={(event) => dispatch({ type: 'SET_SEARCH', value: event.target.value })}
-              placeholder="Search patient, pet or owner..."
-              aria-label="Search patients, pets, or owners"
-            />
-          </label>
+          <div className={styles.topbarLeft}>
+            {(state.history.length > 0 || state.view !== 'dashboard') && (
+              <button type="button" className={styles.backNavigation} aria-label="Go back" onClick={() => dispatch({ type: 'BACK' })}>←</button>
+            )}
+            <label className={`${styles.searchBox} ${styles.topSearch}`}>
+              <Icon name="search" size={18} />
+              <input
+                value={state.search}
+                onFocus={() => navigate('patients')}
+                onChange={(event) => dispatch({ type: 'SET_SEARCH', value: event.target.value })}
+                placeholder="Search patient, pet or owner..."
+                aria-label="Search patients, pets, or owners"
+              />
+            </label>
+          </div>
           <div className={styles.topActions}>
             <button type="button" className={styles.notification} aria-label="Doctor inbox" onClick={() => navigate('inbox')}><Icon name="chat" size={20} /></button>
             <button type="button" className={styles.notification} aria-label={`Appointment requests, ${pendingCount} pending`} onClick={() => navigate('appointments')}>
               <Icon name="bell" size={20} />{pendingCount > 0 && <i>{pendingCount}</i>}
             </button>
-            <button type="button" className={styles.topProfile} onClick={() => navigate('patients')}><span className={styles.avatarSmall}>🩺</span>{state.doctorName}</button>
+            <button type="button" className={styles.topProfile} onClick={() => navigate('profile')}><span className={styles.avatarSmall}>🩺</span>{state.doctorName}</button>
           </div>
         </header>
 
@@ -573,7 +609,7 @@ export function DoctorFlow({ doctorName, onSignOut }: DoctorFlowProps) {
                   <span className={styles.metricIcon}><Icon name="nav-calendar" size={23} /></span>
                   <span className={styles.metricText}><span>Today's appointments</span><b>{appointmentsToday.length}</b><small>Across your schedule</small></span>
                 </button>
-                <button type="button" className={styles.metricCard} onClick={() => navigate('follow-ups')}>
+                <button type="button" className={styles.metricCard} onClick={() => navigate('appointments')}>
                   <span className={`${styles.metricIcon} ${styles.goldIcon}`}><Icon name="bell" size={23} /></span>
                   <span className={styles.metricText}><span>Pending requests</span><b>{pendingCount}</b><small>Needs review</small></span>
                 </button>
@@ -581,7 +617,7 @@ export function DoctorFlow({ doctorName, onSignOut }: DoctorFlowProps) {
                   <span className={`${styles.metricIcon} ${styles.purpleIcon}`}><Icon name="user" size={23} /></span>
                   <span className={styles.metricText}><span>Patient records</span><b>{state.patients.length}</b><small>In the directory</small></span>
                 </button>
-                <button type="button" className={styles.metricCard} onClick={() => navigate('appointments')}>
+                <button type="button" className={styles.metricCard} onClick={() => navigate('follow-ups')}>
                   <span className={`${styles.metricIcon} ${styles.blueIcon}`}><Icon name="pulse-card" size={23} /></span>
                   <span className={styles.metricText}><span>Follow-up cases</span><b>{state.followUps.length}</b><small>From clinical records</small></span>
                 </button>
@@ -689,7 +725,7 @@ export function DoctorFlow({ doctorName, onSignOut }: DoctorFlowProps) {
 
           {state.view === 'patient-details' && selectedPatient && (
             <section className={styles.panel}>
-              <button type="button" className={styles.backButton} onClick={() => navigate('patients')}>←&nbsp; Patient directory</button>
+              <button type="button" className={styles.backButton} onClick={() => dispatch({ type: 'BACK' })}>←&nbsp; Back</button>
               <div className={styles.profileHeader}><span className={`${styles.petAvatar} ${styles.largePet}`}>{petEmoji(selectedPatient.species)}</span><div><h1>{selectedPatient.name}</h1><p>{selectedPatient.breed} · {selectedPatient.age} · {selectedPatient.species}</p><span>Patient ID: MFC-{selectedPatient.id.toUpperCase()}</span></div><button type="button" className={styles.secondaryButton} onClick={() => navigate('follow-ups')}>Create follow-up</button></div>
               <div className={styles.profileGrid}><article className={styles.detailCard}><h2>Owner information</h2><p><b>{selectedPatient.owner}</b><small>Pet owner</small></p><p><b>{selectedPatient.ownerEmail}</b><small>{selectedPatient.ownerPhone || 'No phone number on file'}</small></p></article><article className={styles.detailCard}><h2>Clinical records</h2>
                 {state.patientRecordsLoading && <p>Loading clinical records…</p>}
@@ -709,7 +745,7 @@ export function DoctorFlow({ doctorName, onSignOut }: DoctorFlowProps) {
 
           {state.view === 'appointment-details' && selectedAppointment && (
             <section className={styles.panel}>
-              <button type="button" className={styles.backButton} onClick={() => navigate('appointments')}>←&nbsp; Appointments</button>
+              <button type="button" className={styles.backButton} onClick={() => dispatch({ type: 'BACK' })}>←&nbsp; Back</button>
               <div className={styles.panelHeader}><div><h1>{selectedAppointment.service}</h1><p>{selectedAppointment.requestSource === 'doctor_follow_up' ? 'Revisit request · awaiting pet owner confirmation' : `Appointment request · ${selectedAppointment.id.toUpperCase()}`}</p></div><Status>{selectedAppointment.status}</Status></div>
               <div className={styles.detailGrid}>
                 <article className={styles.detailCard}><h2>Visit details</h2><p><b>{selectedAppointment.pet}</b><small>{selectedAppointment.species}</small></p><p><b>{dateLabel(selectedAppointment.date)} · {selectedAppointment.time}</b><small>Requested appointment time</small></p><p><b>Reason for visit</b><small>{selectedAppointment.reason}</small></p></article>

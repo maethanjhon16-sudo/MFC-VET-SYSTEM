@@ -10,6 +10,7 @@ interface OwnerShellProps {
   ownerName: string;
   cartCount: number;
   notificationCount: number;
+  canGoBack: boolean;
   onSearch: (query: string) => void;
   /** Search box text, so the header stays in sync with the shop search. */
   query?: string;
@@ -32,7 +33,7 @@ const ITEMS: NavItem[] = [
   { key: 'menu', label: 'Menu', icon: 'nav-menu' },
 ];
 
-export function OwnerShell({ active, nav, ownerName, cartCount, notificationCount, onSearch, query = '', onSignOut, children }: OwnerShellProps) {
+export function OwnerShell({ active, nav, ownerName, cartCount, notificationCount, canGoBack, onSearch, query = '', onSignOut, children }: OwnerShellProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const go = (key: NavKey) => {
     if (key === 'menu') {
@@ -56,12 +57,15 @@ export function OwnerShell({ active, nav, ownerName, cartCount, notificationCoun
   return (
     <div className={styles.page}>
       <header className={styles.nav}>
-        <button type="button" className={styles.brand} onClick={nav.home} aria-label="MFC PET LIFE — Owner Home">
-          <span className={styles.logoMark}>
-            <Icon name="mfc-logo" size={27.206} width={33.12} />
-          </span>
-          <span className={styles.brandName}>MFC PET LIFE</span>
-        </button>
+        <div className={styles.brandGroup}>
+          {canGoBack && <button type="button" className={styles.backButton} aria-label="Go back" onClick={nav.back}>←</button>}
+          <button type="button" className={styles.brand} onClick={nav.home} aria-label="MFC PET LIFE — Owner Home">
+            <span className={styles.logoMark}>
+              <Icon name="mfc-logo" size={27.206} width={33.12} />
+            </span>
+            <span className={styles.brandName}>MFC PET LIFE</span>
+          </button>
+        </div>
 
         <nav className={styles.primary} aria-label="Primary">
           {ITEMS.map((item) => {

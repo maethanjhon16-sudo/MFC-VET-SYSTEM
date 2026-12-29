@@ -6,6 +6,7 @@ export type ProductTab = 'description' | 'ingredients' | 'reviews';
 
 export interface OwnerState {
   screen: OwnerScreen;
+  history: OwnerRoute[];
   /** Label of the frame (outside this Figma section) shown on the "coming soon" page. */
   soonLabel: string;
   serviceId: string;
@@ -26,19 +27,38 @@ export interface OwnerState {
   toast: string | null;
 }
 
+type OwnerRoute = Pick<
+  OwnerState,
+  | 'screen'
+  | 'serviceId'
+  | 'petId'
+  | 'bookingPetId'
+  | 'productId'
+  | 'servicesChip'
+  | 'shopChip'
+  | 'shopQuery'
+  | 'sort'
+  | 'sortOpen'
+  | 'sizeIndex'
+  | 'qty'
+  | 'tab'
+  | 'thumb'
+>;
+
 export type OwnerAction =
+  | { type: 'BACK' }
   | { type: 'GO_HOME' }
   | { type: 'GO_SERVICES'; chip?: ServiceCategory | 'all' }
   | { type: 'OPEN_SERVICE'; id: string }
   | { type: 'GO_SHOP'; chip?: ProductCategory | 'all'; query?: string }
   | { type: 'OPEN_PRODUCT'; id: string }
   | { type: 'GO_BOOKING'; serviceId?: string; petId?: string }
-  | { type: 'GO_APPOINTMENTS' }
+  | { type: 'GO_APPOINTMENTS'; replaceCurrent?: boolean }
   | { type: 'GO_PET_PROFILE'; id: string }
   | { type: 'GO_RECORDS'; petId?: string }
   | { type: 'GO_MESSAGES' }
   | { type: 'GO_CART' }
-  | { type: 'GO_ORDERS' }
+  | { type: 'GO_ORDERS'; replaceCurrent?: boolean }
   | { type: 'GO_PROFILE' }
   | { type: 'GO_NOTIFICATIONS' }
   | { type: 'GO_HELP' }
@@ -62,6 +82,7 @@ export type OwnerAction =
 export function createInitialState(screen: OwnerScreen = 'owner-home'): OwnerState {
   return {
     screen,
+    history: [],
     soonLabel: '',
     serviceId: 'consultation',
     petId: '',
@@ -81,59 +102,128 @@ export function createInitialState(screen: OwnerScreen = 'owner-home'): OwnerSta
   };
 }
 
+function routeFrom(state: OwnerState): OwnerRoute {
+  const {
+    screen,
+    serviceId,
+    petId,
+    bookingPetId,
+    productId,
+    servicesChip,
+    shopChip,
+    shopQuery,
+    sort,
+    sortOpen,
+    sizeIndex,
+    qty,
+    tab,
+    thumb,
+  } = state;
+  return {
+    screen,
+    serviceId,
+    petId,
+    bookingPetId,
+    productId,
+    servicesChip,
+    shopChip,
+    shopQuery,
+    sort,
+    sortOpen,
+    sizeIndex,
+    qty,
+    tab,
+    thumb,
+  };
+}
+
+function navigate(state: OwnerState, screen: OwnerScreen, patch: Partial<OwnerRoute> = {}): OwnerState {
+  const route = { ...routeFrom(state), ...patch, screen };
+  const sameRoute = state.screen === route.screen
+    && (screen !== 'service-details' || state.serviceId === route.serviceId)
+    && (screen !== 'product-details' || state.productId === route.productId)
+    && (screen !== 'owner-pet-profile' || state.petId === route.petId);
+  return {
+    ...state,
+    ...route,
+    history: sameRoute ? state.history : [...state.history, routeFrom(state)],
+  };
+}
+
 export function ownerReducer(state: OwnerState, action: OwnerAction): OwnerState {
   switch (action.type) {
+    case 'BACK': {
+      const previous = state.history.at(-1);
+      if (previous) return { ...state, ...previous, history: state.history.slice(0, -1), sortOpen: false };
+      const fallback: Record<OwnerScreen, OwnerScreen> = {
+        'owner-home': 'owner-home',
+        'owner-services': 'owner-home',
+        'service-details': 'owner-services',
+        'appointment-booking': 'owner-services',
+        'owner-appointments': 'owner-home',
+        'owner-pet-profile': 'owner-home',
+        'owner-records': 'owner-home',
+        'owner-messages': 'owner-home',
+        'owner-cart': 'owner-shop',
+        'owner-orders': 'owner-shop',
+        'owner-profile': 'owner-home',
+        'owner-notifications': 'owner-home',
+        'owner-help': 'owner-home',
+        'owner-shop': 'owner-home',
+        'product-details': 'owner-shop',
+        'coming-soon': 'owner-home',
+      };
+      return { ...state, screen: fallback[state.screen], history: [], sortOpen: false };
+    }
     case 'GO_HOME':
-      return { ...state, screen: 'owner-home', sortOpen: false };
+      return navigate(state, 'owner-home', { sortOpen: false });
     case 'GO_SERVICES':
-      return { ...state, screen: 'owner-services', servicesChip: action.chip ?? 'all' };
+      return navigate(state, 'owner-services', { servicesChip: action.chip ?? 'all' });
     case 'OPEN_SERVICE':
-      return { ...state, screen: 'service-details', serviceId: action.id };
+      return navigate(state, 'service-details', { serviceId: action.id });
     case 'GO_SHOP':
-      return {
-        ...state,
-        screen: 'owner-shop',
+      return navigate(state, 'owner-shop', {
         shopChip: action.chip ?? 'all',
         shopQuery: action.query ?? '',
         sortOpen: false,
-      };
+      });
     case 'OPEN_PRODUCT':
-      return {
-        ...state,
-        screen: 'product-details',
+      return navigate(state, 'product-details', {
         productId: action.id,
         sizeIndex: getProduct(action.id).defaultSize,
         qty: 1,
         tab: 'description',
         thumb: 0,
-      };
+      });
     case 'GO_BOOKING':
-      return {
-        ...state,
-        screen: 'appointment-booking',
+      return navigate(state, 'appointment-booking', {
         serviceId: action.serviceId ?? state.serviceId,
         bookingPetId: action.petId ?? '',
-      };
+      });
     case 'GO_APPOINTMENTS':
-      return { ...state, screen: 'owner-appointments' };
+      return action.replaceCurrent
+        ? { ...state, screen: 'owner-appointments' }
+        : navigate(state, 'owner-appointments');
     case 'GO_PET_PROFILE':
-      return { ...state, screen: 'owner-pet-profile', petId: action.id };
+      return navigate(state, 'owner-pet-profile', { petId: action.id });
     case 'GO_RECORDS':
-      return { ...state, screen: 'owner-records', petId: action.petId ?? '' };
+      return navigate(state, 'owner-records', { petId: action.petId ?? '' });
     case 'GO_MESSAGES':
-      return { ...state, screen: 'owner-messages' };
+      return navigate(state, 'owner-messages');
     case 'GO_CART':
-      return { ...state, screen: 'owner-cart' };
+      return navigate(state, 'owner-cart');
     case 'GO_ORDERS':
-      return { ...state, screen: 'owner-orders' };
+      return action.replaceCurrent
+        ? { ...state, screen: 'owner-orders' }
+        : navigate(state, 'owner-orders');
     case 'GO_PROFILE':
-      return { ...state, screen: 'owner-profile' };
+      return navigate(state, 'owner-profile');
     case 'GO_NOTIFICATIONS':
-      return { ...state, screen: 'owner-notifications' };
+      return navigate(state, 'owner-notifications');
     case 'GO_HELP':
-      return { ...state, screen: 'owner-help' };
+      return navigate(state, 'owner-help');
     case 'GO_SOON':
-      return { ...state, screen: 'coming-soon', soonLabel: action.label };
+      return { ...navigate(state, 'coming-soon'), soonLabel: action.label };
     case 'SET_SERVICES_CHIP':
       return { ...state, servicesChip: action.chip };
     case 'SET_SHOP_CHIP':
