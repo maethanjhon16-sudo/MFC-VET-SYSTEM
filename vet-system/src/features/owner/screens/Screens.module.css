@@ -57,7 +57,6 @@
 .quickIcon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 52px; height: 52px; border-radius: 14px; }
 .quickText { display: flex; flex-direction: column; gap: 2px; }
 .quickText b { font-size: 15px; font-weight: 800; color: var(--color-ink); }
-.quickText span { font-size: 12px; font-weight: 500; color: var(--color-mute); }
 
 .petCard {
   display: flex; flex-direction: column; flex-shrink: 0; width: 300px; padding: 0; overflow: hidden; text-align: left;
@@ -126,7 +125,6 @@
 .stepIcon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 52px; height: 52px; border-radius: 99px; background: var(--color-sage); }
 .stepText { display: flex; flex-direction: column; gap: 3px; }
 .stepText b { font-size: 15px; font-weight: 800; color: var(--color-ink); }
-.stepText span { font-size: 13px; font-weight: 500; color: var(--color-mute); }
 .empty { padding: 48px 0; text-align: center; color: var(--color-mute); font-size: 14px; font-weight: 600; width: 100%; }
 
 /* Details pages */
@@ -323,7 +321,9 @@
 .profileForm label small { color: var(--color-mute); font-size: 11px; font-weight: 500; }
 .profileAddress { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .profileForm > button { grid-column: 1 / -1; justify-self: start; }
+.notificationFilters { display: flex; flex-wrap: wrap; gap: 10px; }
 .updateList { display: flex; flex-direction: column; gap: 12px; }
+.notificationGroup { display: flex; flex-direction: column; align-items: flex-start; }
 .updateRow { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto 20px; align-items: center; gap: 14px; width: 100%; padding: 16px; text-align: left; }
 .updateRow:hover { border-color: var(--color-sagemid); }
 .updateUnread { border-color: #c9dbc9; background: #fbfdfb; }
@@ -332,6 +332,14 @@
 .updateRow > span:nth-child(2) { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .updateRow b { color: var(--color-ink); font-size: 14px; }
 .updateRow small, .updateRow time { color: var(--color-mute); font-size: 12px; }
+.updateMeta { display: inline-flex; align-items: center; gap: 8px; }
+.groupCount { padding: 5px 9px; border-radius: 99px; background: var(--color-gray); color: var(--color-mute); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.historyToggle { margin: 8px 0 0 78px; padding: 0; border: 0; background: transparent; color: var(--color-purple); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.historyToggle:hover { text-decoration: underline; }
+.updateHistory { display: flex; flex-direction: column; gap: 12px; width: calc(100% - 78px); margin: 10px 0 0 78px; padding: 14px 18px; border-left: 2px solid var(--color-sagemid); list-style: none; }
+.updateHistory li { display: flex; flex-direction: column; gap: 4px; }
+.updateHistory b { color: var(--color-ink); font-size: 13px; }
+.updateHistory span, .updateHistory small, .updateHistory time { color: var(--color-mute); font-size: 12px; line-height: 1.5; }
 .helpGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 .helpCard { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px; }
 .helpCard .quickIcon { background: var(--color-sage); }
@@ -380,6 +388,10 @@
   .messageStart { grid-template-columns: 1fr; }
   .profileForm { grid-template-columns: 1fr; }
   .profileAddress, .helpGrid { grid-template-columns: 1fr; }
+  .updateRow { grid-template-columns: 40px minmax(0, 1fr) auto 16px; gap: 10px; padding: 12px; }
+  .updateIcon { width: 40px; height: 40px; }
+  .historyToggle { margin-left: 62px; }
+  .updateHistory { width: calc(100% - 62px); margin-left: 62px; }
   .profileIdentity, .profileAddress, .profileForm > button { grid-column: auto; }
   .petProfileHero { align-items: flex-start; flex-wrap: wrap; }
   .petProfilePhoto { width: 96px; height: 96px; flex-basis: 96px; font-size: 54px; }

@@ -114,7 +114,6 @@ export function OwnerCart({
       {cart.length === 0 ? (
         <section className={`${s.card} ${s.emptyCard}`}>
           <h2>Your cart is empty</h2>
-          <p>Explore food, grooming, and wellness products selected for pets.</p>
           <button type="button" className={`${s.btn} ${s.btnPrimary}`} onClick={onContinueShopping}>Browse the shop</button>
         </section>
       ) : (
@@ -228,7 +227,6 @@ export function OwnerOrders({ nav }: { nav: OwnerNav }) {
         <div className={s.title}>
           <span className={s.eyebrow}>SHOP</span>
           <h1>Order history</h1>
-          <p>Track order requests and clinic fulfillment updates.</p>
         </div>
         <button type="button" className={`${s.btn} ${s.btnPrimary}`} onClick={() => nav.shop()}>Shop products</button>
       </header>
@@ -237,7 +235,6 @@ export function OwnerOrders({ nav }: { nav: OwnerNav }) {
       {!loading && !error && orders.length === 0 && (
         <section className={`${s.card} ${s.emptyCard}`}>
           <h2>No orders yet</h2>
-          <p>When you place an order request, it will appear here with its latest status.</p>
           <button type="button" className={`${s.btn} ${s.btnPrimary}`} onClick={() => nav.shop()}>Browse the shop</button>
         </section>
       )}

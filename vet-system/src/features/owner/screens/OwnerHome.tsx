@@ -384,7 +384,6 @@ export function OwnerHome({
             {CLINIC_HOURS}
           </span>
           <h1>{getClinicGreeting()}, {ownerName}</h1>
-          <p>Here’s what’s happening with your pets today.</p>
         </div>
         <div className={s.headerActions}>
           <button type="button" className={`${s.btn} ${s.btnSecondary}`} onClick={nav.messages}>
@@ -410,9 +409,6 @@ export function OwnerHome({
           <h2 className={s.heroTitle} style={{ fontSize: 38, lineHeight: '46px' }}>
             Thoughtful care for every member of your family
           </h2>
-          <p className={s.heroSub} style={{ fontSize: 15, color: 'var(--color-sagemid)' }}>
-            Book visits, manage pet profiles, and keep up with clinic updates in one place.
-          </p>
           <div className={s.heroActions}>
             <button type="button" className={`${s.btn} ${s.btnWhite}`} onClick={() => nav.book()}>
               Book now
@@ -427,10 +423,10 @@ export function OwnerHome({
 
       <div className={s.quick}>
         {[
-          { title: 'Appointments', sub: 'Manage your visits', icon: 'quick-calendar', bg: 'var(--color-sage)', go: nav.appointments },
-          { title: 'Pet Records', sub: 'Medical history', icon: 'quick-file', bg: 'var(--color-lav)', go: () => nav.records() },
-          { title: 'Messages', sub: 'Chat with the clinic', icon: 'quick-chat', bg: 'var(--color-sky)', go: nav.messages },
-          { title: 'Shop', sub: 'Food & supplies', icon: 'quick-bag', bg: 'var(--color-cream)', go: () => nav.shop() },
+          { title: 'Appointments', icon: 'quick-calendar', bg: 'var(--color-sage)', go: nav.appointments },
+          { title: 'Pet Records', icon: 'quick-file', bg: 'var(--color-lav)', go: () => nav.records() },
+          { title: 'Messages', icon: 'quick-chat', bg: 'var(--color-sky)', go: nav.messages },
+          { title: 'Shop', icon: 'quick-bag', bg: 'var(--color-cream)', go: () => nav.shop() },
         ].map((q) => (
           <button key={q.title} type="button" className={`${s.card} ${s.quickCard}`} onClick={q.go}>
             <span className={s.quickIcon} style={{ background: q.bg }}>
@@ -438,7 +434,6 @@ export function OwnerHome({
             </span>
             <span className={s.quickText}>
               <b>{q.title}</b>
-              <span>{q.sub}</span>
             </span>
           </button>
         ))}
@@ -457,7 +452,6 @@ export function OwnerHome({
 
       <RailSection
         title="Featured services"
-        subtitle="Everything your pet needs, under one roof"
         linkLabel={`All ${enabledServices.length} services`}
         onLink={() => nav.services()}
       >

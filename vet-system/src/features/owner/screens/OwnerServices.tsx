@@ -12,9 +12,9 @@ interface OwnerServicesProps {
 }
 
 const STEPS = [
-  { icon: 'step-grid', title: '1 · Choose a service', sub: 'Pick what your pet needs' },
-  { icon: 'step-calendar', title: '2 · Select date & time', sub: 'Choose a slot with your doctor' },
-  { icon: 'step-check', title: '3 · Get confirmation', sub: 'We confirm by app and SMS' },
+  { icon: 'step-grid', title: '1 · Choose a service' },
+  { icon: 'step-calendar', title: '2 · Select date & time' },
+  { icon: 'step-check', title: '3 · Get confirmation' },
 ] as const;
 
 export function OwnerServices({ nav, chip, enabledServiceIds, onChip }: OwnerServicesProps) {
@@ -29,7 +29,6 @@ export function OwnerServices({ nav, chip, enabledServiceIds, onChip }: OwnerSer
         <div className={s.title}>
           <span className={s.eyebrow}>ACTIONS</span>
           <h1>Veterinary services</h1>
-          <p>Explore the services currently available from the clinic and request a visit.</p>
         </div>
         <div className={s.headerActions}>
           <button type="button" className={`${s.btn} ${s.btnSecondary}`} onClick={nav.messages}>
@@ -50,9 +49,6 @@ export function OwnerServices({ nav, chip, enabledServiceIds, onChip }: OwnerSer
         <div className={s.heroText} style={{ gap: 14, padding: 56 }}>
           <span className={`${s.badge} ${s.badgeLav}`}>Most booked</span>
           <h2 className={s.heroTitle} style={{ fontSize: 34 }}>Annual wellness check-up</h2>
-          <p className={s.heroSub} style={{ width: 560, fontSize: 15, lineHeight: '23px', color: 'var(--color-sagemid)' }}>
-            Full physical exam, weight check and vaccine review with a licensed veterinarian.
-          </p>
           <button
             type="button"
             className={`${s.btn} ${s.btnWhite}`}
@@ -117,7 +113,6 @@ export function OwnerServices({ nav, chip, enabledServiceIds, onChip }: OwnerSer
             </span>
             <span className={s.stepText}>
               <b>{step.title}</b>
-              <span>{step.sub}</span>
             </span>
           </div>
         ))}

@@ -21,6 +21,53 @@ function initials(name: string): string {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 }
 
+type NotificationCategory = 'orders' | 'appointments' | 'medical' | 'messages';
+type NotificationFilter = 'all' | 'unread' | NotificationCategory;
+
+interface NotificationGroup {
+  key: string;
+  category: NotificationCategory;
+  latest: ActivityNotification;
+  notifications: ActivityNotification[];
+}
+
+const NOTIFICATION_FILTERS: { id: NotificationFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'unread', label: 'Unread' },
+  { id: 'appointments', label: 'Appointments' },
+  { id: 'orders', label: 'Orders' },
+  { id: 'medical', label: 'Medical' },
+  { id: 'messages', label: 'Messages' },
+];
+
+function notificationCategory(item: ActivityNotification): NotificationCategory {
+  if (item.eventType === 'care_team_message') return 'messages';
+  if (item.eventType.startsWith('order_')) return 'orders';
+  if (item.eventType.includes('appointment') || item.eventType === 'revisit_suggested') return 'appointments';
+  return 'medical';
+}
+
+function groupNotifications(items: ActivityNotification[]): NotificationGroup[] {
+  const groups = new Map<string, NotificationGroup>();
+  for (const item of items) {
+    const category = notificationCategory(item);
+    const key = item.entityId
+      ? `${category}:${item.entityType}:${item.entityId}`
+      : `notification:${item.id}`;
+    const group = groups.get(key);
+    if (group) {
+      group.notifications.push(item);
+      if (Date.parse(item.createdAt) > Date.parse(group.latest.createdAt)) group.latest = item;
+    } else groups.set(key, { key, category, latest: item, notifications: [item] });
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      notifications: group.notifications.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+    }))
+    .sort((a, b) => Date.parse(b.latest.createdAt) - Date.parse(a.latest.createdAt));
+}
+
 export function OwnerProfileScreen({ onNameUpdated }: { onNameUpdated: (name: string) => void }) {
   const [profile, setProfile] = useState<OwnerProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -78,7 +125,7 @@ export function OwnerProfileScreen({ onNameUpdated }: { onNameUpdated: (name: st
 
   return (
     <div className={s.stack}>
-      <header className={s.pageHeader}><div className={s.title}><span className={s.eyebrow}>ACCOUNT</span><h1>My profile</h1><p>Keep your contact details current for appointment and order updates.</p></div></header>
+      <header className={s.pageHeader}><div className={s.title}><span className={s.eyebrow}>ACCOUNT</span><h1>My profile</h1></div></header>
       {error && <p className={s.pageError} role="alert">{error}</p>}
       {message && <p className={s.successMessage} role="status">{message}</p>}
       {loading && <p className={s.empty} aria-live="polite">Loading your profile…</p>}
@@ -106,6 +153,8 @@ export function OwnerNotifications({ nav }: { nav: OwnerNav }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<NotificationFilter>('all');
+  const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -135,15 +184,26 @@ export function OwnerNotifications({ nav }: { nav: OwnerNav }) {
     };
   }, [load]);
 
-  const open = async (item: ActivityNotification) => {
-    if (!item.readAt) {
+  const groups = groupNotifications(notifications);
+  const visibleGroups = groups.filter((group) => {
+    if (filter === 'unread') return group.notifications.some((item) => !item.readAt);
+    return filter === 'all' || group.category === filter;
+  });
+
+  const open = async (group: NotificationGroup) => {
+    const item = group.latest;
+    const unreadItems = group.notifications.filter((notification) => !notification.readAt);
+    if (unreadItems.length > 0) {
       try {
-        await markOwnerNotificationRead(item.id);
+        await Promise.all(unreadItems.map((notification) => markOwnerNotificationRead(notification.id)));
+        const readAt = new Date().toISOString();
+        const readIds = new Set(unreadItems.map((notification) => notification.id));
         setNotifications((current) => current.map((notification) =>
-          notification.id === item.id ? { ...notification, readAt: new Date().toISOString() } : notification,
+          readIds.has(notification.id) ? { ...notification, readAt } : notification,
         ));
-        setUnreadCount((current) => Math.max(0, current - 1));
+        setUnreadCount((current) => Math.max(0, current - unreadItems.length));
       } catch (readError) {
+        await load();
         setError(accountError(readError, 'Could not mark this notification as read.'));
       }
     }
@@ -171,24 +231,85 @@ export function OwnerNotifications({ nav }: { nav: OwnerNav }) {
   return (
     <div className={s.stack}>
       <header className={s.pageHeader}>
-        <div className={s.title}><span className={s.eyebrow}>ACTIVITY</span><h1>Notifications &amp; updates</h1><p>Doctor updates for your pets, appointment changes, and care-team messages.</p></div>
+        <div className={s.title}><span className={s.eyebrow}>ACTIVITY</span><h1>Notifications &amp; updates</h1></div>
         <div className={s.headerActions}>
           <span className={s.badge}>{unreadCount} unread</span>
           <button type="button" className={`${s.btn} ${s.btnSecondary}`} disabled={saving || unreadCount === 0} onClick={() => void markAllRead()}>{saving ? 'Saving…' : 'Mark all read'}</button>
         </div>
       </header>
-      {error && <p className={s.pageError} role="alert">{error}</p>}
-      {loading && <p className={s.empty} aria-live="polite">Loading your updates…</p>}
-      {!loading && !error && notifications.length === 0 && <section className={`${s.card} ${s.emptyCard}`}><h2>You’re all caught up</h2><p>New appointment changes, messages, and doctor updates will appear here.</p></section>}
-      <section className={s.updateList}>
-        {notifications.map((item) => (
-          <button type="button" className={`${s.card} ${s.updateRow} ${item.readAt ? '' : s.updateUnread}`} key={item.id} onClick={() => void open(item)}>
-            <span className={s.updateIcon}><Icon name={item.eventType === 'care_team_message' ? 'quick-chat' : item.eventType.includes('appointment') || item.eventType === 'revisit_suggested' ? 'quick-calendar' : 'quick-file'} size={22} /></span>
-            <span><b>{item.title}</b><small>{item.detail}</small><small>{item.actorName} · {item.actorRole === 'doctor' ? 'Veterinarian' : item.actorRole === 'owner' ? 'Pet owner' : item.actorRole}</small><time>{new Date(item.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' })}</time></span>
-            {!item.readAt && <span className={s.unreadDot} aria-label="Unread" />}
-            <Icon name="chev-row" size={18} />
+      <div className={s.notificationFilters} role="group" aria-label="Filter notifications">
+        {NOTIFICATION_FILTERS.map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            className={`${s.chip} ${filter === item.id ? s.chipOn : ''}`}
+            aria-pressed={filter === item.id}
+            onClick={() => setFilter(item.id)}
+          >
+            {item.label}
           </button>
         ))}
+      </div>
+      {error && <p className={s.pageError} role="alert">{error}</p>}
+      {loading && <p className={s.empty} aria-live="polite">Loading your updates…</p>}
+      {!loading && !error && notifications.length === 0 && <section className={`${s.card} ${s.emptyCard}`}><h2>No notifications</h2></section>}
+      {!loading && !error && notifications.length > 0 && visibleGroups.length === 0 && (
+        <section className={`${s.card} ${s.emptyCard}`}>
+          <h2>{filter === 'unread' ? 'No unread notifications' : `No ${filter} notifications`}</h2>
+        </section>
+      )}
+      <section className={s.updateList}>
+        {visibleGroups.map((group) => {
+          const latest = group.latest;
+          const groupUnreadCount = group.notifications.filter((item) => !item.readAt).length;
+          const expanded = expandedGroup === group.key;
+          return (
+            <article className={s.notificationGroup} key={group.key}>
+              <button
+                type="button"
+                className={`${s.card} ${s.updateRow} ${groupUnreadCount > 0 ? s.updateUnread : ''}`}
+                aria-label={`Open ${latest.title}${group.notifications.length > 1 ? `, ${group.notifications.length} updates` : ''}${groupUnreadCount > 0 ? `, ${groupUnreadCount} unread` : ''}`}
+                onClick={() => void open(group)}
+              >
+                <span className={s.updateIcon}><Icon name={group.category === 'messages' ? 'quick-chat' : group.category === 'appointments' ? 'quick-calendar' : 'quick-file'} size={22} /></span>
+                <span>
+                  <b>{latest.title}</b>
+                  <small>{latest.detail}</small>
+                  <time>{new Date(latest.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' })}</time>
+                </span>
+                <span className={s.updateMeta}>
+                  {group.notifications.length > 1 && <span className={s.groupCount}>{group.notifications.length} updates</span>}
+                  {groupUnreadCount > 0 && <span className={s.unreadDot} aria-label={`${groupUnreadCount} unread`} />}
+                </span>
+                <Icon name="chev-row" size={18} />
+              </button>
+              {group.notifications.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    className={s.historyToggle}
+                    aria-expanded={expanded}
+                    onClick={() => setExpandedGroup(expanded ? null : group.key)}
+                  >
+                    {expanded ? 'Hide history' : 'View history'}
+                  </button>
+                  {expanded && (
+                    <ol className={s.updateHistory} aria-label={`Update history for ${latest.title}`}>
+                      {group.notifications.map((item) => (
+                        <li key={item.id}>
+                          <b>{item.title}</b>
+                          <span>{item.detail}</span>
+                          <small>{item.actorName} · {item.actorRole === 'doctor' ? 'Veterinarian' : item.actorRole === 'owner' ? 'Pet owner' : item.actorRole}</small>
+                          <time>{new Date(item.createdAt).toLocaleString('en-PH', { timeZone: 'Asia/Manila', dateStyle: 'medium', timeStyle: 'short' })}</time>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </>
+              )}
+            </article>
+          );
+        })}
       </section>
     </div>
   );
@@ -197,7 +318,7 @@ export function OwnerNotifications({ nav }: { nav: OwnerNav }) {
 export function OwnerHelp({ nav }: { nav: OwnerNav }) {
   return (
     <div className={s.stack}>
-      <header className={s.pageHeader}><div className={s.title}><span className={s.eyebrow}>SUPPORT</span><h1>Help &amp; contact</h1><p>Get help with appointments, pet records, or shop orders.</p></div></header>
+      <header className={s.pageHeader}><div className={s.title}><span className={s.eyebrow}>SUPPORT</span><h1>Help &amp; contact</h1></div></header>
       <section className={s.helpGrid}>
         <article className={`${s.card} ${s.helpCard}`}><span className={s.quickIcon}><Icon name="info-pin" size={24} /></span><h2>Visit the clinic</h2><p>{CLINIC_ADDRESS}</p><p>{CLINIC_HOURS}</p><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(CLINIC_ADDRESS)}`} target="_blank" rel="noreferrer">Get directions</a></article>
         <article className={`${s.card} ${s.helpCard}`}><span className={s.quickIcon}><Icon name="quick-chat" size={24} /></span><h2>Message your care team</h2><p>Send a private message about one of your saved pet profiles. Replies refresh while your inbox is open.</p><button type="button" className={`${s.btn} ${s.btnPrimary}`} onClick={nav.messages}>Open messages</button></article>
