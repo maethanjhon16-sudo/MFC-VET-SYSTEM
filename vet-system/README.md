@@ -149,6 +149,16 @@ before submitting it again. The app shows an offline banner when the browser rep
 connection and a brief recovery notice when it returns. Background refreshes pause while the
 browser tab is hidden.
 
+### Neon backup and recovery
+
+The Free Neon plan currently provides a six-hour point-in-time restore history (up to 1 GB of
+history), one manual snapshot, and no scheduled snapshots. Snapshot storage may incur a charge.
+For an independent backup, use `npm run db:backup-neon`; test restoring it only into a new,
+isolated Neon branch/database with `npm run db:restore-neon -- <archive filename>`. The scripts
+require direct (unpooled) Neon URLs in local `.env`, verify custom-format archives/checksums,
+and keep backups out of Git. Read the [Neon backup and recovery runbook](./docs/neon-backup-recovery.md)
+before creating snapshots or restoring data.
+
 ## Pet owner and doctor workspaces (desktop)
 
 Home, Services, Service Details, Shop, Product Details, Schedule, appointment booking, and
@@ -176,6 +186,6 @@ form drafts remain transient in the browser.
 The admin activity feed prioritizes unread updates and loads older entries in pages. Its role, event
 type, and read-status filters apply to the activity entries currently loaded.
 
-`npm run test` runs the focused appointment time-validation tests. `npm run icons` skips icons that
-already exist; use `npm run icons -- --force` to re-download all.
+`npm run test` runs the server rule, request-resilience, and Neon backup safety checks.
+`npm run icons` skips icons that already exist; use `npm run icons -- --force` to re-download all.
 Owner icon URLs were generated 2026-11-10 and expire 2026-11-17.
