@@ -16,6 +16,8 @@
     "db:reset-admin-password": "node scripts/reset-admin-password.mjs",
     "db:reset-user-password": "node scripts/reset-user-password.mjs",
     "db:check-admin": "node scripts/check-admin.mjs",
+    "db:backup-neon": "node scripts/backup-neon.mjs",
+    "db:restore-neon": "node scripts/restore-neon.mjs",
     "test": "node --test",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
