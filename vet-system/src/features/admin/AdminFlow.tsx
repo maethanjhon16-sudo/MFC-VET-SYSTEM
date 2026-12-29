@@ -66,6 +66,7 @@ function mergeLatestActivity(
 
 export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignOut: () => void }) {
   const [view, setView] = useState<AdminView>('overview');
+  const [viewHistory, setViewHistory] = useState<AdminView[]>([]);
   const [applications, setApplications] = useState<DoctorApplication[]>([]);
   const [events, setEvents] = useState<ActivityNotification[]>([]);
   const eventsRef = useRef<ActivityNotification[]>([]);
@@ -220,16 +221,26 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
   const hasActivityFilters = activityReadFilter !== 'all' || activityRoleFilter !== 'all' || activityTypeFilter !== '';
   const recentEvents = prioritizedEvents.slice(0, 5);
   const title = NAV_ITEMS.find((item) => item.id === view)?.label ?? 'Overview';
+  const navigate = (nextView: AdminView) => {
+    if (nextView === view) return;
+    setViewHistory((current) => [...current, view]);
+    setView(nextView);
+  };
+  const goBack = () => {
+    setView(viewHistory.at(-1) ?? 'overview');
+    setViewHistory((current) => current.slice(0, -1));
+  };
+  const canGoBack = viewHistory.length > 0 || view !== 'overview';
 
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <button type="button" className={styles.brand} onClick={() => setView('overview')} aria-label="MFC PET LIFE admin home">
+        <button type="button" className={styles.brand} onClick={() => navigate('overview')} aria-label="MFC PET LIFE admin home">
           <span className={styles.brandMark}><Icon name="mfc-logo" size={25} width={30} /></span>
           <span><b>MFC PET LIFE</b><small>CLINIC ADMINISTRATION</small></span>
         </button>
         <div className={styles.headerRight}>
-          <button type="button" className={styles.notificationButton} aria-label={`${unreadCount} unread admin notifications`} onClick={() => setView('activity')}>
+          <button type="button" className={styles.notificationButton} aria-label={`${unreadCount} unread admin notifications`} onClick={() => navigate('activity')}>
             <Icon name="bell" size={20} />
             {unreadCount > 0 && <span className={styles.notificationBadge}>{unreadCount > 99 ? '99+' : unreadCount}</span>}
           </button>
@@ -248,7 +259,7 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
                 key={item.id}
                 className={`${styles.navItem} ${view === item.id ? styles.navActive : ''}`}
                 aria-current={view === item.id ? 'page' : undefined}
-                onClick={() => setView(item.id)}
+                onClick={() => navigate(item.id)}
               >
                 <Icon name={item.icon} size={19} />
                 <span>{item.label}</span>
@@ -265,6 +276,7 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
 
         <main className={styles.content}>
           <div className={styles.heading}>
+            {canGoBack && <button type="button" className={styles.backButton} aria-label="Go back" onClick={goBack}>←</button>}
             <div>
               <p className={styles.eyebrow}>CLINIC WORKSPACE</p>
               <h1>{view === 'overview' ? `Good day, ${adminName}` : title}</h1>
@@ -294,22 +306,22 @@ export function AdminFlow({ adminName, onSignOut }: { adminName: string; onSignO
             </section>
             <section className={styles.dashboardGrid}>
               <article className={styles.panel}>
-                <div className={styles.panelHeading}><div><h2>Recent clinic activity</h2><p>Updates refresh automatically while this workspace is open.</p></div><button type="button" onClick={() => setView('activity')}>View all</button></div>
+                <div className={styles.panelHeading}><div><h2>Recent clinic activity</h2><p>Updates refresh automatically while this workspace is open.</p></div><button type="button" onClick={() => navigate('activity')}>View all</button></div>
                 <ActivityList events={recentEvents} onRead={(event) => void markRead(event)} saving={savingRead} emptyText="No activity recorded yet." />
               </article>
               <article className={styles.panel}>
                 <div className={styles.panelHeading}><div><h2>Needs attention</h2><p>Items requiring an administrator response.</p></div></div>
-                <button type="button" className={styles.attentionRow} onClick={() => setView('appointments')}>
+                <button type="button" className={styles.attentionRow} onClick={() => navigate('appointments')}>
                   <span className={styles.attentionIcon}><Icon name="quick-calendar" size={20} /></span>
                   <span><b>Appointment requests</b><small>{pendingAppointments} pending clinic response</small></span>
                   <Icon name="chev-row" size={17} />
                 </button>
-                <button type="button" className={styles.attentionRow} onClick={() => setView('doctors')}>
+                <button type="button" className={styles.attentionRow} onClick={() => navigate('doctors')}>
                   <span className={styles.attentionIcon}><Icon name="quick-file" size={20} /></span>
                   <span><b>Doctor applications</b><small>{applications.length} waiting for verification</small></span>
                   <Icon name="chev-row" size={17} />
                 </button>
-                {unreadCount > 0 && <button type="button" className={styles.attentionRow} onClick={() => setView('activity')}>
+                {unreadCount > 0 && <button type="button" className={styles.attentionRow} onClick={() => navigate('activity')}>
                   <span className={styles.attentionIcon}><Icon name="bell" size={20} /></span>
                   <span><b>Unread activity</b><small>{unreadCount} new clinic updates</small></span>
                   <Icon name="chev-row" size={17} />

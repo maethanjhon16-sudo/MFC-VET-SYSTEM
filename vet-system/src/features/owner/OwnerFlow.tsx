@@ -88,6 +88,7 @@ export function OwnerFlow({ initialScreen = 'owner-home', ownerId, ownerName, on
 
   const nav = useMemo<OwnerNav>(
     () => ({
+      back: () => dispatch({ type: 'BACK' }),
       home: () => dispatch({ type: 'GO_HOME' }),
       services: (chip) => dispatch({ type: 'GO_SERVICES', chip }),
       service: (id) => dispatch({ type: 'OPEN_SERVICE', id }),
@@ -95,11 +96,13 @@ export function OwnerFlow({ initialScreen = 'owner-home', ownerId, ownerName, on
       product: (id) => dispatch({ type: 'OPEN_PRODUCT', id }),
       book: (serviceId) => dispatch({ type: 'GO_BOOKING', serviceId }),
       appointments: () => dispatch({ type: 'GO_APPOINTMENTS' }),
+      appointmentBooked: () => dispatch({ type: 'GO_APPOINTMENTS', replaceCurrent: true }),
       pet: (id) => dispatch({ type: 'GO_PET_PROFILE', id }),
       records: (petId) => dispatch({ type: 'GO_RECORDS', petId }),
       messages: () => dispatch({ type: 'GO_MESSAGES' }),
       cart: () => dispatch({ type: 'GO_CART' }),
       orders: () => dispatch({ type: 'GO_ORDERS' }),
+      orderPlaced: () => dispatch({ type: 'GO_ORDERS', replaceCurrent: true }),
       profile: () => dispatch({ type: 'GO_PROFILE' }),
       notifications: () => dispatch({ type: 'GO_NOTIFICATIONS' }),
       help: () => dispatch({ type: 'GO_HELP' }),
@@ -237,7 +240,7 @@ export function OwnerFlow({ initialScreen = 'owner-home', ownerId, ownerName, on
   }, [refreshInventory]);
 
   const handleOrderPlaced = () => {
-    nav.orders();
+    nav.orderPlaced();
     void refreshInventory();
   };
 
@@ -262,6 +265,7 @@ export function OwnerFlow({ initialScreen = 'owner-home', ownerId, ownerName, on
       ownerName={ownerName}
       cartCount={cartCount(state.cart)}
       notificationCount={notificationCount}
+      canGoBack={state.history.length > 0 || state.screen !== 'owner-home'}
       query={state.screen === 'owner-shop' ? state.shopQuery : ''}
       onSearch={(query) => dispatch({ type: 'GO_SHOP', query })}
       onSignOut={onSignOut}
@@ -280,8 +284,8 @@ export function OwnerFlow({ initialScreen = 'owner-home', ownerId, ownerName, on
           serviceId={state.serviceId}
           initialPetId={state.bookingPetId}
           enabledServiceIds={enabledServiceIds}
-          onCancel={nav.appointments}
-          onBooked={nav.appointments}
+          onCancel={nav.back}
+          onBooked={nav.appointmentBooked}
           onManagePets={nav.home}
         />
       )}

@@ -67,6 +67,7 @@ export interface CartLine {
 }
 
 export interface OwnerNav {
+  back: () => void;
   home: () => void;
   services: (chip?: ServiceCategory | 'all') => void;
   service: (id: string) => void;
@@ -74,11 +75,13 @@ export interface OwnerNav {
   product: (id: string) => void;
   book: (serviceId?: string, petId?: string) => void;
   appointments: () => void;
+  appointmentBooked: () => void;
   pet: (id: string) => void;
   records: (petId?: string) => void;
   messages: () => void;
   cart: () => void;
   orders: () => void;
+  orderPlaced: () => void;
   profile: () => void;
   notifications: () => void;
   help: () => void;

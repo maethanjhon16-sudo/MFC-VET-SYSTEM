@@ -13,7 +13,10 @@
   box-shadow: var(--shadow-card);
 }
 
+.brandGroup { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .brand { display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; }
+.backButton { display: grid; flex: 0 0 40px; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--color-line); border-radius: 50%; color: var(--color-forest); background: var(--color-white); font-size: 22px; }
+.backButton:hover { border-color: var(--color-sagemid); background: var(--color-off); }
 .logoMark { display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 99px; background: var(--color-cream); }
 .brandName { font-size: 18px; font-weight: 800; color: var(--color-forest); white-space: nowrap; }
 

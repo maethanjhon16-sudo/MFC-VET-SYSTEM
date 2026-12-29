@@ -26,6 +26,9 @@
 .main { min-width: 0; }
 .topbar { position: sticky; z-index: 2; top: 0; display: flex; align-items: center; justify-content: space-between; min-height: 72px; padding: 0 38px; border-bottom: 1px solid #e8ece7; background: rgba(255,255,255,.96); }
 .topbar > div:first-child { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.topbarLeft { min-width: 0; }
+.backNavigation { display: grid; flex: 0 0 38px; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid #e2e8e1; border-radius: 10px; color: #355643; background: #fff; font-size: 20px; }
+.backNavigation:hover { border-color: #9db9a3; background: #f9fbf8; }
 .breadcrumb { color: #85918a; }
 .breadcrumbSlash { color: #b5beb8; }
 .topbar b { color: #2c3b32; }
