@@ -1411,7 +1411,15 @@ app.get('/api/owner/orders', requireOwner, asyncRoute(async (req, res) => {
             COALESCE(json_agg(json_build_object(
               'productId', i.product_id, 'productName', i.product_name,
               'quantity', i.quantity, 'unitPrice', i.unit_price
-            ) ORDER BY i.product_name) FILTER (WHERE i.id IS NOT NULL), '[]'::json) AS items
+            ) ORDER BY i.product_name) FILTER (WHERE i.id IS NOT NULL), '[]'::json) AS items,
+            COALESCE((
+              SELECT json_agg(json_build_object(
+                'title', e.title, 'detail', e.detail, 'actorName', e.actor_name,
+                'actorRole', e.actor_role, 'createdAt', e.created_at
+              ) ORDER BY e.created_at ASC)
+              FROM activity_events e
+              WHERE e.entity_type = 'orders' AND e.entity_id = o.id
+            ), '[]'::json) AS "statusHistory"
      FROM orders o
      LEFT JOIN order_items i ON i.order_id = o.id
      WHERE o.owner_id = $1

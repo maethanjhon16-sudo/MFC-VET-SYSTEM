@@ -308,6 +308,23 @@
 .orderCardFooter { align-items: center; padding-top: 14px; border-top: 1px solid var(--color-line); color: var(--color-forest); font-size: 16px; font-weight: 800; }
 .orderCardFooter span { display: flex; flex-direction: column; gap: 4px; color: var(--color-ink); font-size: 12px; font-weight: 700; }
 .orderCardFooter small { color: var(--color-mute); font-size: 11px; font-weight: 500; }
+.orderDetailsToggle { display: block; margin-top: 16px; padding: 0; border: 0; background: none; color: var(--color-purple); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.orderDetailsToggle:hover { text-decoration: underline; }
+.orderDetails { display: flex; flex-direction: column; gap: 18px; margin-top: 16px; padding-top: 18px; border-top: 1px solid var(--color-line); }
+.orderNextStep { padding: 14px 16px; border-radius: 12px; background: var(--color-sage); }
+.orderNextStep b { color: var(--color-forest); font-size: 13px; }
+.orderNextStep p { margin: 4px 0 0; color: var(--color-ink); font-size: 13px; line-height: 1.5; }
+.orderHistoryHeading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.orderHistoryHeading h3 { margin: 0; color: var(--color-ink); font-size: 15px; }
+.orderHistoryHeading span { color: var(--color-mute); font-size: 12px; font-weight: 700; }
+.orderTimeline { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; list-style: none; }
+.orderTimeline li { position: relative; display: flex; gap: 12px; padding-bottom: 18px; }
+.orderTimeline li:not(:last-child)::after { position: absolute; top: 12px; bottom: -1px; left: 5px; width: 1px; background: var(--color-line); content: ''; }
+.orderTimelineDot { z-index: 1; width: 11px; height: 11px; flex: 0 0 11px; margin-top: 3px; border: 2px solid var(--color-forest); border-radius: 50%; background: var(--color-white); }
+.orderTimeline li > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.orderTimeline b { color: var(--color-ink); font-size: 13px; }
+.orderTimeline p { margin: 0; color: var(--color-mute); font-size: 12px; line-height: 1.5; }
+.orderTimeline small { color: var(--color-mute); font-size: 11px; }
 .successMessage { margin: 0; padding: 14px 16px; border-radius: 12px; background: var(--color-okbg); color: var(--color-ok); font-size: 13px; }
 .profileForm { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; max-width: 860px; padding: 28px; }
 .profileIdentity { display: flex; grid-column: 1 / -1; align-items: center; gap: 14px; padding-bottom: 16px; border-bottom: 1px solid var(--color-line); }

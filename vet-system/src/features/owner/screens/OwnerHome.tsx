@@ -386,40 +386,12 @@ export function OwnerHome({
           <h1>{getClinicGreeting()}, {ownerName}</h1>
         </div>
         <div className={s.headerActions}>
-          <button type="button" className={`${s.btn} ${s.btnSecondary}`} onClick={nav.messages}>
-            <Icon name="chat-sm" size={18} />
-            Message Doctor
-          </button>
           <button type="button" className={`${s.btn} ${s.btnPrimary}`} onClick={() => nav.book()}>
             <Icon name="plus-white" size={18} />
             Book Appointment
           </button>
         </div>
       </div>
-
-      <section className={`${s.banner} ${s.bannerGreen}`} style={{ height: 300 }}>
-        <div className={s.ellipse} style={{ left: 300, top: -200 }}>
-          <Icon name="ellipse-banner" size={420} />
-        </div>
-        <div className={s.ellipse} style={{ left: -80, top: 180 }}>
-          <Icon name="ellipse-banner-sm" size={300} />
-        </div>
-        <div className={s.heroText} style={{ gap: 16, padding: '0 24px 0 56px', height: '100%' }}>
-          <span className={`${s.badge} ${s.badgeLav}`}>Pet care</span>
-          <h2 className={s.heroTitle} style={{ fontSize: 38, lineHeight: '46px' }}>
-            Thoughtful care for every member of your family
-          </h2>
-          <div className={s.heroActions}>
-            <button type="button" className={`${s.btn} ${s.btnWhite}`} onClick={() => nav.book()}>
-              Book now
-            </button>
-            <button type="button" className={`${s.btn} ${s.btnGhost}`} onClick={() => document.getElementById('owner-pets')?.scrollIntoView({ behavior: 'smooth' })}>
-              Manage pets
-            </button>
-          </div>
-        </div>
-        <Photo emoji="🐶" tone="sand" size={170} width={460} height={300} />
-      </section>
 
       <div className={s.quick}>
         {[

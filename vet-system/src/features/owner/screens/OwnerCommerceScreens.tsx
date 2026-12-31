@@ -191,10 +191,29 @@ const ORDER_STATUS: Record<OwnerOrder['status'], string> = {
   cancelled: 'Cancelled',
 };
 
+function orderNextStep(order: OwnerOrder): string {
+  switch (order.status) {
+    case 'pending':
+      return 'The clinic is reviewing your request. You’ll see updates here when the order is confirmed.';
+    case 'confirmed':
+    case 'preparing':
+      return 'The clinic is preparing your order. Check back here for the next update.';
+    case 'ready_for_pickup':
+      return 'Your order is ready at the clinic. Bring your payment when you collect it.';
+    case 'out_for_delivery':
+      return 'Your order is on its way. Keep your phone nearby and have cash ready for delivery.';
+    case 'completed':
+      return 'This order is complete.';
+    case 'cancelled':
+      return 'This order was cancelled. Contact the clinic if you need help with it.';
+  }
+}
+
 export function OwnerOrders({ nav }: { nav: OwnerNav }) {
   const [orders, setOrders] = useState<OwnerOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -257,6 +276,47 @@ export function OwnerOrders({ nav }: { nav: OwnerNav }) {
               <span>{order.fulfillmentMethod === 'delivery' ? `Delivery · ${order.deliveryAddress}` : 'Clinic pickup'}<small>{order.contactPhone} · {order.paymentMethod === 'cash_on_delivery' ? 'Cash on delivery' : 'Pay at clinic'}</small></span>
               <b>{formatPeso(Number(order.totalAmount))}</b>
             </div>
+            <button
+              type="button"
+              className={s.orderDetailsToggle}
+              aria-expanded={expandedOrderId === order.id}
+              onClick={() => setExpandedOrderId(expandedOrderId === order.id ? null : order.id)}
+            >
+              {expandedOrderId === order.id ? 'Hide order details' : 'View order details'}
+            </button>
+            {expandedOrderId === order.id && (
+              <section className={s.orderDetails} aria-label={`Details for order ${order.id.slice(0, 8).toUpperCase()}`}>
+                <div className={s.orderNextStep}>
+                  <b>Next step</b>
+                  <p>{orderNextStep(order)}</p>
+                </div>
+                <div className={s.orderHistoryHeading}>
+                  <h3>Status updates</h3>
+                  <span>{ORDER_STATUS[order.status]}</span>
+                </div>
+                <ol className={s.orderTimeline}>
+                  {(order.statusHistory.length > 0
+                    ? order.statusHistory
+                    : [{
+                      title: 'Order placed',
+                      detail: 'Your order request was submitted.',
+                      actorName: 'Clinic system',
+                      actorRole: 'system' as const,
+                      createdAt: order.createdAt,
+                    }]
+                  ).map((update, index) => (
+                    <li key={`${update.createdAt}-${index}`}>
+                      <span className={s.orderTimelineDot} aria-hidden="true" />
+                      <div>
+                        <b>{update.title}</b>
+                        <p>{update.detail}</p>
+                        <small>{update.actorName} · {orderDate(update.createdAt)}</small>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
           </article>
         ))}
       </section>
