@@ -161,8 +161,6 @@ export const productsByIds = (ids: string[]) => ids.map(getProduct);
 
 export const HOME_RECOMMENDED = ['dog-food', 'cat-kibble', 'wet-food', 'multivitamin', 'omega', 'joint-care', 'shampoo', 'slicker'];
 export const SHOP_FEATURED = ['dog-food', 'cat-kibble', 'wet-food', 'multivitamin', 'omega'];
-export const SHOP_FOOD = ['joint-care', 'shampoo', 'slicker', 'ear-cleaner', 'harness'];
-export const SHOP_ACCESSORIES = ['collar', 'dental-toy', 'dog-food', 'cat-kibble', 'wet-food'];
 export const ALSO_LIKE = ['multivitamin', 'joint-care', 'slicker', 'harness', 'dental-toy'];
 
 export const SAMPLE_REVIEWS = [

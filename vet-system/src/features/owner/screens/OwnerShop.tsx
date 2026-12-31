@@ -2,7 +2,7 @@ import type { FormEvent } from 'react';
 import { Icon } from '../../../components/ui/Icon';
 import { Photo } from '../../../components/owner/Photo';
 import { ProductCard, RailSection } from '../../../components/owner/OwnerParts';
-import { CATEGORY_LABEL, PRODUCTS, SHOP_ACCESSORIES, SHOP_CHIPS, SHOP_FEATURED, SHOP_FOOD, SORTS, productsByIds } from '../data';
+import { CATEGORY_LABEL, PRODUCTS, SHOP_CHIPS, SHOP_FEATURED, SORTS, productsByIds } from '../data';
 import type { SortKey } from '../data';
 import type { OwnerNav, Product, ProductCategory } from '../types';
 import s from './Screens.module.css';
@@ -170,12 +170,26 @@ export function OwnerShop({ nav, chip, query, sort, sortOpen, cartCount, stockLe
           <RailSection title="Featured picks" linkLabel="See all" onLink={() => onChip('all')}>
             {productsByIds(SHOP_FEATURED).map((p) => <ProductCard key={p.id} product={p} width={246} stockCount={stockLevels[p.id]} onOpen={() => nav.product(p.id)} />)}
           </RailSection>
-          <RailSection title="Dog & cat food" linkLabel="See all" onLink={() => onChip('dog-food')}>
-            {productsByIds(SHOP_FOOD).map((p) => <ProductCard key={p.id} product={p} width={246} stockCount={stockLevels[p.id]} onOpen={() => nav.product(p.id)} />)}
-          </RailSection>
-          <RailSection title="Vitamins, grooming & accessories" linkLabel="See all" onLink={() => onChip('vitamins')}>
-            {productsByIds(SHOP_ACCESSORIES).map((p) => <ProductCard key={p.id} product={p} width={246} stockCount={stockLevels[p.id]} onOpen={() => nav.product(p.id)} />)}
-          </RailSection>
+          {SHOP_CHIPS
+            .filter((category): category is { key: ProductCategory; label: string } => category.key !== 'all')
+            .map((category) => (
+              <RailSection
+                key={category.key}
+                title={category.label}
+                linkLabel="See all"
+                onLink={() => onChip(category.key)}
+              >
+                {PRODUCTS.filter((product) => product.category === category.key).map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    width={246}
+                    stockCount={stockLevels[product.id]}
+                    onOpen={() => nav.product(product.id)}
+                  />
+                ))}
+              </RailSection>
+            ))}
         </>
       )}
     </div>
