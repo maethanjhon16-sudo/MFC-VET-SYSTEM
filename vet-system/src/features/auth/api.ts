@@ -710,7 +710,17 @@ export interface StaffOrder {
   items: { productId: string; productName: string; quantity: number; unitPrice: string }[];
 }
 
-export interface OwnerOrder extends Omit<StaffOrder, 'customerName'> {}
+export interface OwnerOrderStatusUpdate {
+  title: string;
+  detail: string;
+  actorName: string;
+  actorRole: AccountRole | 'system';
+  createdAt: string;
+}
+
+export interface OwnerOrder extends Omit<StaffOrder, 'customerName'> {
+  statusHistory: OwnerOrderStatusUpdate[];
+}
 
 export function getOwnerOrders() {
   return request<{ orders: OwnerOrder[] }>('/api/owner/orders', undefined, 'GET');
