@@ -562,7 +562,7 @@ export function AppointmentBooking({
                 {!state.loadingTimes && !state.timesError && slots.length === 0 && (
                   <small>No appointment times are available. Choose another date or veterinarian.</small>
                 )}
-                <small>Appointment times use Philippine local time (UTC+8).</small>
+                <small>Times follow veterinarian schedules and may differ from general clinic hours. All times are Philippine local time (UTC+8).</small>
               </label>
             </div>
             <label className={styles.field}>
